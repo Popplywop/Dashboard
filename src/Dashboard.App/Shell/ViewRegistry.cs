@@ -1,0 +1,92 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
+
+namespace Dashboard.App.Shell;
+
+public sealed class ViewDefinition
+{
+    public required string Id { get; init; }
+    public required string Title { get; init; }
+    public bool Visible { get; set; } = true;
+    public ViewBounds? Bounds { get; set; }
+}
+
+public sealed record ViewBounds(int X, int Y, int Width, int Height)
+{
+    public Rectangle ToRectangle() => new(X, Y, Width, Height);
+    public static ViewBounds From(Rectangle r) => new(r.X, r.Y, r.Width, r.Height);
+}
+
+/// <summary>
+/// The shipped views.json (next to the exe) defines which views exist. The user's visibility and bounds
+/// are saved to %LOCALAPPDATA%\Dashboard\views.json and merged over it on start.
+/// </summary>
+public sealed partial class ViewRegistry(ILogger<ViewRegistry> logger)
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    public static string DataFolder { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Dashboard");
+
+    private static string DefaultsPath => Path.Combine(AppContext.BaseDirectory, "views.json");
+    private static string StatePath => Path.Combine(DataFolder, "views.json");
+
+    public List<ViewDefinition> Load()
+    {
+        var defaults = Read(DefaultsPath) ?? [];
+        var saved = (Read(StatePath) ?? []).ToDictionary(v => v.Id, StringComparer.OrdinalIgnoreCase);
+
+        var views = new List<ViewDefinition>();
+        foreach (var view in defaults)
+        {
+            if (!ValidId().IsMatch(view.Id))
+            {
+                logger.LogWarning("Skipping view with invalid id {Id}", view.Id);
+                continue;
+            }
+            if (saved.TryGetValue(view.Id, out var state))
+            {
+                view.Visible = state.Visible;
+                view.Bounds = state.Bounds ?? view.Bounds;
+            }
+            views.Add(view);
+        }
+        return views;
+    }
+
+    public void Save(IEnumerable<ViewDefinition> views)
+    {
+        try
+        {
+            Directory.CreateDirectory(DataFolder);
+            var temp = StatePath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(new ViewsFile([.. views]), JsonOptions));
+            File.Move(temp, StatePath, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not save layout to {Path}", StatePath);
+        }
+    }
+
+    private List<ViewDefinition>? Read(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<ViewsFile>(File.ReadAllText(path), JsonOptions)?.Views;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not read {Path}", path);
+            return null;
+        }
+    }
+
+    private sealed record ViewsFile(List<ViewDefinition> Views);
+
+    [GeneratedRegex("^[a-z0-9-]+$")]
+    private static partial Regex ValidId();
+}

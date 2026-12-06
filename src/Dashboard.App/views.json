@@ -1,0 +1,5 @@
+{
+  "views": [
+    { "id": "prs", "title": "Pull requests", "visible": true, "bounds": null }
+  ]
+}
