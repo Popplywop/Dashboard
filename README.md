@@ -279,6 +279,12 @@ or validation error keeps the previous rules and logs an error. The file is writ
 All given `match` fields must match, and a rule with no `match` field never matches. The first matching rule wins; when none
 matches, `workspaces.assignRules` still applies.
 
+The `rules` view (`view rules`, hidden by default) edits this file: reorder, edit and delete rules, add one, and Save
+(invalid input is listed and nothing is written). Below the rules it lists the managed windows (process, class, title,
+workspace, monitor, sticky) with a Remember button per window, which runs `remember-window` for it. The page uses
+`GET /api/rules`, `PUT /api/rules` (the whole document; validated, an empty body is rejected) and `GET /api/windows`; all
+three need the shell to be enabled.
+
 Rules are applied when a window first appears, not to windows that are already open when the shell starts (run
 `apply-rules` for those). A window that no rule matched yet is re-evaluated when its title changes during the first 5 seconds
 (browsers set their title late). Placement is skipped for windows hidden on another workspace, because moving them would
@@ -299,7 +305,7 @@ show them.
 | `center` | Center at `snap.centerWidth` x `snap.centerHeight` |
 | `minimize`, `close` | Minimize / `WM_CLOSE` |
 | `sticky-toggle` | Show the focused window on every workspace, or back on its own (until restart) |
-| `remember-window` | Write a rule for the focused window (process + class, current workspace, monitor, sticky) at the top of `rules.json`, replacing an existing one |
+| `remember-window [0xHWND]` | Write a rule for the focused window, or for the given managed window (process + class, current workspace, monitor, sticky), at the top of `rules.json`, replacing an existing one |
 | `forget-window` | Remove the rules whose match is exactly the focused window's process + class |
 | `apply-rules` | Re-apply `rules.json` (and `assignRules`) to every current window |
 | `move-to-monitor next\|prev` | Move the focused window to another monitor |

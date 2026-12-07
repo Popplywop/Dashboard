@@ -18,10 +18,18 @@ public static class RuleCommands
             workspaces.SetSticky(w, !workspaces.IsSticky(w), "sticky-toggle");
         });
 
-        commands.Register("remember-window", "write a rule for the focused window (process + class, workspace, monitor, sticky) to rules.json", _ =>
+        commands.Register("remember-window", "remember-window [0xHWND] — write a rule for the focused (or given managed) window: process + class, workspace, monitor, sticky", args =>
         {
             if (rules == null) { Log.Warn(Area, "remember-window: rules are not available"); return; }
-            var w = WindowCommands.Target(tracker, "remember-window");
+            var w = IntPtr.Zero;
+            if (args.Length > 0)
+            {
+                var text = args[0].StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? args[0][2..] : args[0];
+                var ok = long.TryParse(text, System.Globalization.NumberStyles.HexNumber, null, out var h);
+                w = ok ? new IntPtr(h) : IntPtr.Zero;
+                if (!tracker.ManagedWindows.Contains(w)) { Log.Warn(Area, $"remember-window: {args[0]} is not a managed window"); return; }
+            }
+            else w = WindowCommands.Target(tracker, "remember-window");
             if (w == IntPtr.Zero) return;
             var ws = workspaces.WorkspaceOf(w);
             if (ws == null) { Log.Warn(Area, "remember-window: window has no workspace"); return; }

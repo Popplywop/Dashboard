@@ -43,6 +43,21 @@ public sealed class ShellHost
     /// <summary>rules.json; null until the shell started (and when it is disabled).</summary>
     public RulesStore? Rules { get; private set; }
 
+    /// <summary>Managed windows for the rules page. UI thread only; empty when the shell is not running.</summary>
+    public IReadOnlyList<ManagedWindowDto> GetManagedWindows()
+    {
+        if (_tracker == null || _workspaces == null) return [];
+        var monitors = WindowGeometry.GetMonitors();
+        var bounds = monitors.Select(m => m.Bounds).ToList();
+        return _tracker.ManagedWindows.Select(w =>
+        {
+            var here = WindowGeometry.MonitorOf(w);
+            var monitor = here == null ? null : MonitorOrder.PositionOf(monitors.FindIndex(m => m.Handle == here.Handle), bounds);
+            return new ManagedWindowDto($"0x{w.ToInt64():X}", _tracker.GetProcessName(w), Native.GetWindowClass(w), _tracker.GetTitle(w),
+                _workspaces.WorkspaceOf(w) + 1, monitor, _workspaces.IsSticky(w));
+        }).ToList();
+    }
+
     public BarDataService? BarData => _barData;
     public LauncherService? Launcher => _launcher;
     public ITrayHost? Tray => _tray;
