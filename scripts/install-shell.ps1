@@ -9,6 +9,7 @@ param(
     [Parameter(Mandatory = $true)][string]$ExePath
 )
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'lib\Install.psm1') -Force
 
 $keyPath = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $backupDir = Join-Path $env:LOCALAPPDATA 'MinShell'
@@ -49,14 +50,22 @@ $backup = [ordered]@{
     SavedAt   = (Get-Date).ToString('o')
     InstalledExe = $ExePath
 }
-# Never overwrite an earlier backup with our own value on a repeated install.
-if ((Test-Path $backupFile) -and ($existing -eq $ExePath)) {
-    Write-Host "Existing backup kept (shell already points at MinShell)."
+# Never overwrite the backup of your original shell with an exe we installed ourselves (a repeated install, or
+# switching from MinShell or another Dashboard folder): uninstall-shell.ps1 must restore the real original.
+if (Test-KeepShellBackup -BackupFile $backupFile -CurrentValue $existing -NewExe $ExePath) {
+    Write-Host "Existing backup of your original shell kept: $backupFile"
 } else {
     $backup | ConvertTo-Json | Set-Content -Path $backupFile -Encoding UTF8
     Write-Host "Backup written to $backupFile"
 }
 
+if (Test-Path $backupFile) {
+    # Remember which exe is now ours, so switching to yet another path later still keeps the original backup.
+    $kept = Get-Content -Raw -Path $backupFile | ConvertFrom-Json
+    # Add-Member -Force: a backup written by an older MinShell may not have the property yet.
+    $kept | Add-Member -NotePropertyName InstalledExe -NotePropertyValue $ExePath -Force
+    $kept | ConvertTo-Json | Set-Content -Path $backupFile -Encoding UTF8
+}
 if (-not (Test-Path $keyPath)) { New-Item -Path $keyPath -Force | Out-Null }
 Set-ItemProperty -Path $keyPath -Name 'Shell' -Value $ExePath -Type String
 Write-Host ""
