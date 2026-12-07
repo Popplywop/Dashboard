@@ -91,6 +91,45 @@ public sealed class CdpPage : IAsyncDisposable
             : JsonDocument.Parse("null").RootElement;
     }
 
+    private static string Js(string s) => JsonSerializer.Serialize(s);
+
+    /// <summary>Polls a JavaScript condition. Errors while the page navigates (context destroyed) count as "not yet".</summary>
+    public Task WaitForAsync(string jsCondition, TimeSpan timeout, string what)
+        => Wait.UntilAsync(async () =>
+        {
+            try { return (await EvaluateAsync($"Boolean({jsCondition})")).ValueKind == JsonValueKind.True; }
+            catch (InvalidOperationException) { return false; }
+        }, timeout, what);
+
+    public async Task<JsonElement> QueryAsync(string jsExpression) => await EvaluateAsync(jsExpression);
+
+    public async Task ClickAsync(string selector)
+    {
+        var found = await EvaluateAsync($"(() => {{ const e = document.querySelector({Js(selector)}); if (!e) return false; e.click(); return true; }})()");
+        if (found.ValueKind != JsonValueKind.True) throw new InvalidOperationException($"nothing matches '{selector}' to click");
+    }
+
+    /// <summary>Sets an input the way a user edit would be seen by the page: value, then bubbling input and change events.</summary>
+    public async Task SetValueAsync(string selector, string value)
+        => await SetValueByExpressionAsync($"document.querySelector({Js(selector)})", value);
+
+    public async Task SetValueByExpressionAsync(string elementExpression, string value)
+    {
+        var found = await EvaluateAsync(
+            $"(() => {{ const e = {elementExpression}; if (!e) return false; e.value = {Js(value)}; " +
+            "e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+        if (found.ValueKind != JsonValueKind.True) throw new InvalidOperationException($"no element for {elementExpression}");
+    }
+
+    /// <summary>Reloads the page and waits until the new document has loaded (old document gone, marker cleared).</summary>
+    public async Task ReloadAsync(string readyCondition)
+    {
+        await EvaluateAsync("window.__e2eBeforeReload = true");
+        _ = EvaluateAsync("location.reload()").ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        await WaitForAsync($"window.__e2eBeforeReload === undefined && document.readyState === 'complete' && ({readyCondition})",
+            TimeSpan.FromSeconds(15), "page reloaded");
+    }
+
     private async Task ReceiveLoop()
     {
         var buffer = new byte[64 * 1024];
