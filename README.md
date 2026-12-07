@@ -137,6 +137,9 @@ case-insensitive camelCase). Written with defaults on first run and **hot reload
 
 Dashboard settings (`Shell:Enabled`, `Shell:Backdrop` for views, `GitHub:*`) are in `appsettings.json` or on the command line (`--Shell:Enabled=false`).
 
+- `--Shell:ConfigDir=<path>` uses that folder instead of `%USERPROFILE%\.dashboard`: `config.json`, `www\`, `rules.json`, `views.json` (the view layout) and the WebView2 profile all live there, and the `.minshell` migration is skipped. Logs, recovery/state files, the IPC pipe and the single-instance mutex are unchanged, so it cannot run beside a normal instance.
+- `--Shell:DevToolsPort=<port>` (1-65535) opens the WebView2 remote debugging port on `127.0.0.1`, which exposes every page. It is off by default, logs a warning when on, and is meant for the automated tests only.
+
 ### `general`
 
 | Option | Default | Meaning |

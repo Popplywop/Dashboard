@@ -35,7 +35,10 @@ public sealed class ShellHost
     private bool _shutdownDone, _started;
 
     public CommandRegistry Commands { get; } = new();
-    public ConfigService Config { get; } = new();
+    public ConfigService Config { get; }
+
+    /// <param name="configDirectory">Overrides %USERPROFILE%\.dashboard (--Shell:ConfigDir); null for the default.</param>
+    public ShellHost(string? configDirectory = null) => Config = new ConfigService(configDirectory);
 
     /// <summary>False when the shell is disabled (Shell:Enabled=false): only commands and IPC run.</summary>
     public bool ShellEnabled { get; private set; }

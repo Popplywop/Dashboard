@@ -7,7 +7,7 @@ namespace Dashboard.App.Web;
 public sealed record StaticFile(byte[] Content, string ContentType);
 
 /// <summary>
-/// Serves files for https://app.local/*. Looks in the user folder (%USERPROFILE%\.dashboard\www) first, then the app's
+/// Serves files for https://app.local/*. Looks in the user folder (<config dir>\www, by default %USERPROFILE%\.dashboard\www) first, then the app's
 /// wwwroot, so any shipped page, script or stylesheet can be overridden by dropping a file with the same path into the
 /// user folder. Rejects anything that resolves outside a root. /user/user.css is always served (empty when absent).
 /// </summary>
@@ -35,10 +35,10 @@ public sealed class StaticFiles
 
     private readonly string[] _roots;
 
-    public StaticFiles(ILogger<StaticFiles> logger)
+    public StaticFiles(ILogger<StaticFiles> logger, MinShell.ShellHost shell)
     {
         Root = ResolveRoot();
-        UserRoot = Path.GetFullPath(Path.Combine(ConfigPaths.DefaultDirectory, "www"));
+        UserRoot = Path.GetFullPath(shell.Config.WwwDirectory);
         _roots = [UserRoot, Root];
         logger.LogInformation("Serving static files from {UserRoot} (overrides), then {Root}", UserRoot, Root);
     }

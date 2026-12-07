@@ -1,4 +1,5 @@
 using Dashboard.App.Web;
+using Dashboard.Core.Hosting;
 using Dashboard.Core.Models;
 using Dashboard.Core.Services;
 using Microsoft.Extensions.Configuration;
@@ -30,6 +31,8 @@ public sealed class MainForm : Form
     private readonly ILogger<MainForm> _logger;
     private readonly NativeMethods.Backdrop _backdrop;
     private readonly bool _shellEnabled;
+    private readonly string? _configDir;
+    private readonly string? _devToolsPortSetting;
     private readonly List<ViewDefinition> _views;
     private readonly Dictionary<string, ViewForm> _forms = new(StringComparer.OrdinalIgnoreCase);
     private readonly NotifyIcon _tray;
@@ -52,6 +55,8 @@ public sealed class MainForm : Form
         _backdrop = Enum.TryParse<NativeMethods.Backdrop>(configuration["Shell:Backdrop"], true, out var b)
             ? b : NativeMethods.Backdrop.Mica;
         _shellEnabled = configuration.GetValue("Shell:Enabled", true);
+        _configDir = ConfigPaths.ResolveOverride(configuration["Shell:ConfigDir"]);
+        _devToolsPortSetting = configuration["Shell:DevToolsPort"];
         _views = registry.Load();
 
         Text = "Dashboard";
@@ -92,9 +97,19 @@ public sealed class MainForm : Form
 
         try
         {
+            CoreWebView2EnvironmentOptions? options = null;
+            if (!BrowserArguments.TryParseDevToolsPort(_devToolsPortSetting, out var devToolsPort))
+                _logger.LogError("Shell:DevToolsPort '{Value}' is not a port (1-65535); DevTools stays off", _devToolsPortSetting);
+            else if (devToolsPort is { } port)
+            {
+                _logger.LogWarning("Remote debugging is open on 127.0.0.1:{Port} and exposes every page (for tests only)", port);
+                options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = BrowserArguments.Build(port) };
+            }
             _web.Environment = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
-                userDataFolder: Path.Combine(ViewRegistry.DataFolder, "WebView2"));
+                userDataFolder: AppPaths.WebView2UserDataFolder(
+                    _configDir, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
+                options: options);
         }
         catch (Exception ex)
         {
