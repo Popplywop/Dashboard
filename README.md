@@ -26,6 +26,7 @@ command-line client all go through the same command registry. Shell and dashboar
 | `src/Dashboard.App` | The WinForms app: `Program` (generic host + client modes), `MainForm` (startup, views, tray icon), `PageHost` (one WebView2 page: fake same-origin server, navigation lockdown, messages), `PushHub` (pushes to subscribed pages), `BarForm` / `LauncherForm` / `ViewForm` (the three kinds of page window), `wwwroot` (all pages). |
 | `src/Dashboard.Core` | UI-free dashboard logic (API router, GitHub service, snapping math). |
 | `tests/*` | xUnit tests for Core and the shell engine's pure parts. |
+| `tests/Dashboard.E2E`, `tests/Dashboard.E2E.TestWindow` | End-to-end suite that drives a real instance (see [End-to-end tests](#end-to-end-tests)), and the small `DashboardTestWindow` WinForms exe it opens windows with. |
 
 Startup order: shell core first (config, recovery, tracker, workspaces, tray host, taskbar hiding, launcher, hotkeys, IPC), so
 keybinds and window management work even if WebView2 fails. Then the WebView2 environment, then bars, then views.
@@ -71,6 +72,37 @@ Pages run with a strict CSP (`default-src 'self'`): no inline scripts or styles,
   `wwwroot/views/logs/index.html` and `logs.js`, and map its API routes in `src/Dashboard.App/Web/Endpoints.cs`.
 - Push subscriptions come from the page: `on(topic, fn)` posts `subscribe` to the host, and `PushHub` sends a topic only
   to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces` (each workspace carries `attention`), `bar.title`, `bar.tray`, `theme.changed`, `rules.changed` (rules.json was reloaded or saved).
+
+## End-to-end tests
+
+`tests/Dashboard.E2E` starts a real `Dashboard.App.exe` and drives it like a user: keys, workspaces, windows, and the
+bar, launcher and rules pages (read and clicked through the WebView2 DevTools protocol).
+
+What it does to your desktop:
+
+- Starts the app with an isolated temp `--Shell:ConfigDir` and a `--Shell:DevToolsPort` (see [Configuration](#configuration)).
+  Your `%USERPROFILE%\.dashboard` is never read or written.
+- Switches workspaces. Your windows on the active workspace get hidden and shown during the run; the test windows live on
+  the scratch workspaces 7 to 9.
+- Starts `DashboardTestWindow` windows and presses real keys: Win combos, alt+tab, and a plain Win tap that opens Start.
+  It never presses `win+l`.
+- **Do not type or use the mouse during the run.**
+
+Needs a Windows 11 desktop session and no running Dashboard.App or MinShell (the runner refuses otherwise).
+
+```powershell
+pwsh -File scripts\run-e2e.ps1                                 # from a terminal on the desktop
+pwsh -File scripts\run-e2e.ps1 -ViaTask                        # from Claude Code, SSH or another session-0 host
+pwsh -File scripts\run-e2e.ps1 -Configuration Release -Filter "FullyQualifiedName~Snap" -TimeoutMinutes 10
+```
+
+`-ViaTask` registers a one-off scheduled task `DashboardE2E` that runs the same script in your interactive session, prints
+its log, and removes the task again (also on failure or timeout). Output goes to `artifacts\e2e\`: `e2e.log` (console
+output), `e2e.trx` (results) and `exitcode.txt`. Exit code: 0 all passed, 1 failures or build error, 2 refused to start,
+124 timeout (the runner then quits the app, runs `--restore` and closes the test windows).
+
+A plain `dotnet test` skips these tests: they run only with `DASHBOARD_E2E=1` in an interactive session, and are
+tagged `Category=E2E`. If a run is interrupted and windows stay hidden, run `Dashboard.App.exe --restore`.
 
 ## Build and publish
 

@@ -13,7 +13,7 @@ public sealed class TestWindow
     }
 
     public Process Process { get; }
-    public IntPtr Hwnd { get; }
+    public IntPtr Hwnd { get; internal set; }
     /// <summary>The title the test last set; the window may have been renamed by <see cref="SetTitle"/>.</summary>
     public string Title { get; private set; }
 
@@ -33,12 +33,25 @@ public sealed class TestWindow
     public void Show(int cmd = Win32.SW_SHOW) => Win32.Show(Hwnd, cmd);
     public void ShowNoActivate() => Win32.Show(Hwnd, Win32.SW_SHOWNOACTIVATE);
 
-    /// <summary>Brings the window to the foreground (Shift tap first so Windows allows it) and waits until it is.</summary>
+    /// <summary>
+    /// Brings the window to the foreground (Shift tap first so Windows allows it) and waits until it is and stays
+    /// there for a moment, so a late self-activation of another window cannot take it away. Retries up to 3 times.
+    /// </summary>
     public void Focus(TimeSpan? timeout = null)
     {
-        Win32.TapShift();
-        Win32.SetForeground(Hwnd);
-        Wait.Until(() => IsForeground, timeout ?? TimeSpan.FromSeconds(3), $"'{Title}' becomes the foreground window");
+        const int attempts = 3;
+        for (var i = 1; ; i++)
+        {
+            try
+            {
+                Win32.TapShift();
+                Win32.SetForeground(Hwnd);
+                Wait.Until(() => IsForeground, timeout ?? TimeSpan.FromSeconds(3), $"'{Title}' becomes the foreground window");
+                Wait.Stays(() => IsForeground, TimeSpan.FromMilliseconds(200), $"'{Title}' stays the foreground window");
+                return;
+            }
+            catch (Exception ex) when (i < attempts && ex is TimeoutException or InvalidOperationException) { }
+        }
     }
 
     public override string ToString() => $"{Title} (0x{Hwnd.ToInt64():X})";

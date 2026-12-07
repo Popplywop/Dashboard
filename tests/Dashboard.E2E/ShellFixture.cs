@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using MinShell.Core;
 
 namespace Dashboard.E2E;
@@ -104,7 +105,7 @@ public sealed class ShellFixture : IDisposable
     public LogTail NewLogTail() => new();
 
     /// <summary>Starts DashboardTestWindow.exe and waits for its top-level window (by pid and title).</summary>
-    public TestWindow StartTestWindow(string title, int x, int y, int w = 500, int h = 350, bool waitVisible = true)
+    public TestWindow StartTestWindow(string title, int x, int y, int w = 500, int h = 350, bool waitVisible = true, bool waitManaged = true)
     {
         var exe = Path.Combine(AppContext.BaseDirectory, "DashboardTestWindow.exe");
         if (!File.Exists(exe)) throw new FileNotFoundException("test window helper missing from the test output", exe);
@@ -113,22 +114,113 @@ public sealed class ShellFixture : IDisposable
             psi.ArgumentList.Add(a);
         var process = Process.Start(psi) ?? throw new InvalidOperationException("could not start " + exe);
 
-        IntPtr hwnd = IntPtr.Zero;
-        // A rule can hide the window the instant it appears, so callers testing that pass waitVisible: false.
-        Wait.Until(() =>
-        {
-            hwnd = Win32.TopLevelWindows().FirstOrDefault(
-                hw => Win32.ProcessId(hw) == process.Id && Win32.Title(hw) == title && (!waitVisible || Win32.IsVisible(hw)));
-            return hwnd != IntPtr.Zero;
-        }, TimeSpan.FromSeconds(15), $"test window '{title}' appears");
-        var window = new TestWindow(process, hwnd, title);
+        // Register before any wait so a timeout below cannot leak the process (see the catch).
+        var window = new TestWindow(process, IntPtr.Zero, title);
         _windows.Add(window);
-        return window;
+        try
+        {
+            IntPtr hwnd = IntPtr.Zero;
+            // A rule can hide the window the instant it appears, so callers testing that pass waitVisible: false.
+            Wait.Until(() =>
+            {
+                hwnd = Win32.TopLevelWindows().FirstOrDefault(
+                    hw => Win32.ProcessId(hw) == process.Id && Win32.Title(hw) == title && (!waitVisible || Win32.IsVisible(hw)));
+                return hwnd != IntPtr.Zero;
+            }, TimeSpan.FromSeconds(15), $"test window '{title}' appears");
+            window.Hwnd = hwnd;
+            if (waitVisible)
+            {
+                if (waitManaged)
+                    Wait.Until(() => ManagedWindow(window) is not null, TimeSpan.FromSeconds(10), $"shell manages test window '{title}'");
+                // Do not rely on the window activating itself (foreground rules differ for processes started by the
+                // test host); focusing it explicitly also means its own late self-activation can only target itself.
+                window.Focus();
+            }
+            return window;
+        }
+        catch
+        {
+            Close(window);
+            throw;
+        }
     }
 
     /// <summary>GET /api/&lt;path&gt; as the bar page would do it (the fake same-origin server only answers pages).</summary>
     public async Task<JsonElement> ShellApiAsync(string path)
         => await BarPage.EvaluateAsync($"fetch('/api/{path.TrimStart('/')}').then(r => r.json())");
+
+    /// <summary>Closes the window (WM_CLOSE, kill as fallback) and forgets it.</summary>
+    public void Close(TestWindow window)
+    {
+        _windows.Remove(window);
+        try
+        {
+            if (window.Process.HasExited) return;
+            if (window.Hwnd != IntPtr.Zero) Win32.PostClose(window.Hwnd);
+            if (!window.Process.WaitForExit(3000)) { window.Process.Kill(true); window.Process.WaitForExit(3000); }
+        }
+        catch { /* already gone */ }
+    }
+
+    public async Task<int> ActiveWorkspaceAsync()
+    {
+        var state = await ShellApiAsync("bar/state");
+        foreach (var w in Json.Prop(state, "workspaces").EnumerateArray())
+            if (Json.Prop(w, "active").GetBoolean()) return Json.Prop(w, "number").GetInt32();
+        return -1;
+    }
+
+    /// <summary>The 1-based active workspace according to the bar state.</summary>
+    public int ActiveWorkspace() => ActiveWorkspaceAsync().GetAwaiter().GetResult();
+
+    public void WaitForWorkspace(int workspace)
+        => Wait.Until(() => ActiveWorkspace() == workspace, TimeSpan.FromSeconds(5), $"workspace {workspace} becomes active");
+
+    /// <summary>Switches to a workspace no user window is on and back to the original on dispose.</summary>
+    public IDisposable UseScratchWorkspace(int workspace = 8)
+    {
+        var original = ActiveWorkspace();
+        Ipc($"workspace {workspace}");
+        WaitForWorkspace(workspace);
+        return new ScratchWorkspace(this, original);
+    }
+
+    private sealed class ScratchWorkspace(ShellFixture shell, int original) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (original <= 0) return;
+            shell.Ipc($"workspace {original}");
+            shell.WaitForWorkspace(original);
+        }
+    }
+
+    /// <summary>The /api/windows entry of a test window, or null while the shell does not manage it.</summary>
+    public JsonElement? ManagedWindow(TestWindow window)
+    {
+        var all = ShellApiAsync("windows").GetAwaiter().GetResult();
+        var hwnd = $"0x{window.Hwnd.ToInt64():X}";
+        foreach (var w in all.EnumerateArray())
+            if (string.Equals(Json.Prop(w, "hwnd").GetString(), hwnd, StringComparison.OrdinalIgnoreCase)) return w;
+        return null;
+    }
+
+    public int? WorkspaceOf(TestWindow window)
+        => ManagedWindow(window) is { } w && Json.Prop(w, "workspace").ValueKind == JsonValueKind.Number ? Json.Prop(w, "workspace").GetInt32() : null;
+
+    public bool IsSticky(TestWindow window) => ManagedWindow(window) is { } w && Json.Prop(w, "sticky").GetBoolean();
+
+    /// <summary>
+    /// Writes rules.json and waits until the app logged loading that many rules, so the next window sees them.
+    /// </summary>
+    public void SetRules(string json, int expectedCount)
+    {
+        var tail = NewLogTail();
+        File.WriteAllText(RulesPath, json);
+        tail.WaitFor(new Regex($@"\[INF\] \[Rules\].*Loaded {expectedCount} rule\(s\) from " + Regex.Escape(RulesPath)), TimeSpan.FromSeconds(5));
+    }
+
+    public void ResetRules() => SetRules("""{ "rules": [] }""", 0);
 
     public CdpPage BarPage => _barPage ?? throw new InvalidOperationException("the bar page is not connected");
 
@@ -150,7 +242,9 @@ public sealed class ShellFixture : IDisposable
         var needRestore = false;
         if (_started)
         {
-            try { IpcServer.Send("quit"); } catch { }
+            // The app may already have quit (the quit test does it itself); then there is nothing to ask or kill.
+            if (!AppProcess.HasExited)
+                try { IpcServer.Send("quit"); } catch { }
             if (!AppProcess.WaitForExit(15000))
             {
                 problems.Add("Dashboard.App did not exit within 15 s after quit; killed it");

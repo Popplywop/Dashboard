@@ -29,6 +29,7 @@ public sealed class SmokeTests(ShellFixture shell)
     [E2EFact]
     public async Task TestWindowIsManaged()
     {
+        using var _ = shell.UseScratchWorkspace(8);
         var window = shell.StartTestWindow("E2E-smoke", 100, 100);
         try
         {
@@ -42,7 +43,7 @@ public sealed class SmokeTests(ShellFixture shell)
         }
         finally
         {
-            window.Process.CloseMainWindow();
+            shell.Close(window);
         }
     }
 }

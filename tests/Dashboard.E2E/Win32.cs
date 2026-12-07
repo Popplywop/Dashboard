@@ -51,6 +51,7 @@ public static class Win32
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
 
     // ---- keyboard
 
@@ -147,6 +148,15 @@ public static class Win32
     {
         GetWindowThreadProcessId(h, out var pid);
         return pid;
+    }
+
+    /// <summary>WM_CLOSE. Unlike Process.CloseMainWindow this also reaches windows the shell has hidden.</summary>
+    public static void PostClose(IntPtr h) => PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
+
+    public static string ProcessNameOf(IntPtr h)
+    {
+        try { return System.Diagnostics.Process.GetProcessById((int)ProcessId(h)).ProcessName; }
+        catch (ArgumentException) { return ""; }
     }
 
     public static List<IntPtr> TopLevelWindows()
