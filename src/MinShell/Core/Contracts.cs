@@ -41,6 +41,8 @@ public interface IWorkspaceManager
     void SwitchTo(int index);
     void MoveWindowTo(IntPtr hwnd, int index, bool follow = false);
     int? WorkspaceOf(IntPtr hwnd);
+    /// <summary>Assigned to <paramref name="index"/>, or sticky (shown on every workspace).</summary>
+    bool IsOnWorkspace(IntPtr hwnd, int index);
     /// <summary>Show every window MinShell hid. Called on exit, crash and emergency-restore.</summary>
     void RestoreAllWindows();
     void Start();

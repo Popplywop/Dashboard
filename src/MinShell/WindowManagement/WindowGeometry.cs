@@ -4,7 +4,7 @@ using MinShell.Interop;
 namespace MinShell.WindowManagement;
 
 /// <summary>A display with its work area (excludes the bar's appbar space) and DPI. All values physical pixels.</summary>
-internal sealed record MonitorData(IntPtr Handle, RECT Bounds, RECT Work, uint Dpi);
+internal sealed record MonitorData(IntPtr Handle, RECT Bounds, RECT Work, uint Dpi, bool IsPrimary = false);
 
 /// <summary>Monitor / frame helpers shared by the window commands.</summary>
 internal static class WindowGeometry
@@ -35,7 +35,7 @@ internal static class WindowGeometry
         uint dpi = 96;
         try { if (Native.GetDpiForMonitor(h, Native.WmMDT_EFFECTIVE_DPI, out var dx, out _) == 0 && dx > 0) dpi = dx; }
         catch (Exception ex) { Log.Debug(Area, $"GetDpiForMonitor failed: {ex.Message}"); }
-        return new MonitorData(h, info.rcMonitor, info.rcWork, dpi);
+        return new MonitorData(h, info.rcMonitor, info.rcWork, dpi, (info.dwFlags & Native.MONITORINFOF_PRIMARY) != 0);
     }
 
     public static MonitorData? MonitorOf(IntPtr hwnd) =>

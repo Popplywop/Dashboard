@@ -18,4 +18,11 @@ public static class MonitorOrder
         var order = Order(bounds);
         return n >= 1 && n <= order.Length ? order[n - 1] : null;
     }
+
+    /// <summary>1-based position of <paramref name="boundsIndex"/> in <see cref="Order"/>; null when out of range.</summary>
+    public static int? PositionOf(int boundsIndex, IReadOnlyList<RECT> bounds)
+    {
+        if (boundsIndex < 0 || boundsIndex >= bounds.Count) return null;
+        return Array.IndexOf(Order(bounds), boundsIndex) + 1;
+    }
 }

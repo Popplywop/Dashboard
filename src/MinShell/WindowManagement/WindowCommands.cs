@@ -120,7 +120,7 @@ public static class WindowCommands
     }
 
     /// <summary>The window commands act on: the focused managed window, else the last one that was focused and is still visible.</summary>
-    private static IntPtr Target(IWindowTracker tracker, string cmd)
+    internal static IntPtr Target(IWindowTracker tracker, string cmd)
     {
         var w = tracker.FocusedWindow;
         if (w == IntPtr.Zero && tracker is WindowTracker wt) w = wt.LastManagedFocus;
@@ -146,7 +146,7 @@ public static class WindowCommands
         var bestScore = double.MaxValue;
         foreach (var w in tracker.ManagedWindows)
         {
-            if (w == cur || workspaces.WorkspaceOf(w) != workspaces.ActiveIndex) continue;
+            if (w == cur || !workspaces.IsOnWorkspace(w, workspaces.ActiveIndex)) continue;
             if (!Native.IsWindowVisible(w) || Native.IsIconic(w)) continue;
             var r = WindowGeometry.GetFrame(w);
             var dx = (r.Left + r.Right) / 2.0 - cx;
@@ -165,7 +165,7 @@ public static class WindowCommands
 
     // ------------------------------------------------------------------ snap
 
-    private static void Snap(IntPtr hwnd, string dir, ConfigService config)
+    internal static void Snap(IntPtr hwnd, string dir, ConfigService config)
     {
         dir = dir.Replace("-", "");
         if (dir is not ("left" or "right" or "top" or "bottom" or "topleft" or "topright" or "bottomleft" or "bottomright"))

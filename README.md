@@ -184,7 +184,7 @@ none it is skipped with a console warning.
 | `count` | `9` | Number of workspaces (1 to 20) |
 | `names` | `[]` | Display names, index 0 = workspace 1; missing entries use the number |
 | `ignoreProcesses` | `["MinShell"]` | Process names (without `.exe`) never managed or hidden |
-| `assignRules` | `{}` | Process name -> workspace number (1-based) applied when a window first appears |
+| `assignRules` | `{}` | Process name -> workspace number (1-based) applied when a window first appears. [Window rules](#window-rules) in `rules.json` are checked first; this is the fallback |
 
 ### `snap`
 
@@ -236,6 +236,48 @@ the config is loaded; only the `keybinds` property of config.json is rewritten a
 `config.json.bak`. A customised list is kept as it is, and each bind that takes over `alt+tab`, `alt+f`, `alt+e`,
 `alt+d`, `alt+space`, `alt+enter` or `alt+f4` is logged as a warning.
 
+## Window rules
+
+File: `%USERPROFILE%\.dashboard\rules.json` (JSON, comments and trailing commas allowed). Hot reloaded when saved; a parse
+or validation error keeps the previous rules and logs an error. The file is written atomically by Dashboard
+(`remember-window`), and comments are lost when it does; edit by hand or with the commands below.
+
+```json
+{
+  "rules": [
+    {
+      "name": "Slack on 3, right screen",
+      "match": { "process": "slack", "class": null, "title": "regex or null" },
+      "workspace": 3,
+      "monitor": 2,
+      "sticky": false,
+      "ignore": false,
+      "snap": "right",
+      "maximize": false
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `match.process` | Process name without `.exe`, case-insensitive |
+| `match.class` | Window class, exact, case-insensitive |
+| `match.title` | .NET regex, case-insensitive, unanchored (100 ms timeout) |
+| `workspace` | Workspace number (1-based); out of range is ignored |
+| `monitor` | `1`, `2`, ... counted left to right, then top to bottom, or `"primary"`. A monitor that does not exist leaves the window where it is. The window keeps its relative position and size inside the work area |
+| `sticky` | Shown on every workspace (never hidden by switches, so it also appears in native alt+tab everywhere) |
+| `ignore` | Never managed, like `ignoreProcesses` |
+| `snap`, `maximize` | Applied after placement |
+
+All given `match` fields must match, and a rule with no `match` field never matches. The first matching rule wins; when none
+matches, `workspaces.assignRules` still applies.
+
+Rules are applied when a window first appears, not to windows that are already open when the shell starts (run
+`apply-rules` for those). A window that no rule matched yet is re-evaluated when its title changes during the first 5 seconds
+(browsers set their title late). Placement is skipped for windows hidden on another workspace, because moving them would
+show them.
+
 ## Commands
 
 `Dashboard.App.exe --cmd list-commands` prints the live list. Window commands act on the focused managed window.
@@ -250,6 +292,10 @@ the config is loaded; only the `keybinds` property of config.json is rewritten a
 | `maximize-toggle` | Maximize or restore |
 | `center` | Center at `snap.centerWidth` x `snap.centerHeight` |
 | `minimize`, `close` | Minimize / `WM_CLOSE` |
+| `sticky-toggle` | Show the focused window on every workspace, or back on its own (until restart) |
+| `remember-window` | Write a rule for the focused window (process + class, current workspace, monitor, sticky) at the top of `rules.json`, replacing an existing one |
+| `forget-window` | Remove the rules whose match is exactly the focused window's process + class |
+| `apply-rules` | Re-apply `rules.json` (and `assignRules`) to every current window |
 | `move-to-monitor next\|prev` | Move the focused window to another monitor |
 | `list-windows` | Log every managed window (workspace, process, rect) |
 | `exec <program> [args...]` | Start a process |
@@ -301,6 +347,7 @@ State files in `%LOCALAPPDATA%\MinShell\` (all removed on orderly exit; leftover
 - The `tray` widget only works in shell mode; in explorer mode explorer owns the notification area. Balloon
   notifications are not displayed. The AppBar/icon-position replies of the tray host are minimal.
 - The desktop window shows the wallpaper and a small menu; there are no desktop icons and "show desktop" does not work.
+- Native alt+tab shows only the current workspace's windows plus sticky ones, because the others are hidden.
 - Workspaces hide windows with `SW_HIDE`; windows of elevated (admin) processes cannot be hidden from a normal MinShell and
   stay visible on every workspace (logged as a warning). Apps that re-show themselves pull you to their workspace.
 - Store apps/UWP are not in the launcher index (only `.lnk`, `.url`, `.appref-ms` shortcuts and files).

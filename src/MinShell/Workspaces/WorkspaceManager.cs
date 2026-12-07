@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using MinShell.Core;
 using MinShell.Interop;
+using MinShell.Rules;
 using MinShell.WindowManagement;
 
 namespace MinShell.Workspaces;
@@ -28,6 +29,9 @@ public sealed class WorkspaceManager : IWorkspaceManager
 
     private readonly WindowTracker _tracker;
     private readonly ConfigService _config;
+    private readonly RulesStore? _rules;
+    private readonly HashSet<IntPtr> _sticky = new();                      // shown on every workspace; _assign keeps the home
+    private readonly Dictionary<IntPtr, long> _pending = new();            // hwnd -> tick; no rule matched yet, title may still change
     private readonly Dictionary<IntPtr, int> _assign = new();
     private readonly Dictionary<int, IntPtr> _lastFocus = new();
     private readonly Dictionary<IntPtr, long> _ownActionTick = new();      // hwnd -> tick of our last hide/show
@@ -36,11 +40,12 @@ public sealed class WorkspaceManager : IWorkspaceManager
     private bool _started;
     private string _lastPersisted = "";
 
-    public WorkspaceManager(IWindowTracker tracker, ConfigService config)
+    public WorkspaceManager(IWindowTracker tracker, ConfigService config, RulesStore? rules = null)
     {
         _tracker = tracker as WindowTracker
                    ?? throw new ArgumentException("WorkspaceManager requires the MinShell WindowTracker", nameof(tracker));
         _config = config;
+        _rules = rules;
     }
 
     public event Action? Changed;
@@ -96,6 +101,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         _tracker.WindowRemoved += OnWindowRemoved;
         _tracker.FocusChanged += OnFocusChanged;
         _tracker.ShownExternally += OnShownExternally;
+        _tracker.TitleChanged += OnTitleChanged;
         _config.Changed += OnConfigChanged;
 
         foreach (var h in _tracker.ManagedWindows) Guarded("assign initial window", () => Assign(h, "initial"));
@@ -112,6 +118,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         _tracker.WindowRemoved -= OnWindowRemoved;
         _tracker.FocusChanged -= OnFocusChanged;
         _tracker.ShownExternally -= OnShownExternally;
+        _tracker.TitleChanged -= OnTitleChanged;
         _config.Changed -= OnConfigChanged;
         Log.Info(Area, "Stopped");
     }
@@ -132,6 +139,31 @@ public sealed class WorkspaceManager : IWorkspaceManager
 
     public int? WorkspaceOf(IntPtr hwnd) => _assign.TryGetValue(hwnd, out var ws) ? ws : null;
 
+    public bool IsOnWorkspace(IntPtr hwnd, int index) =>
+        _sticky.Contains(hwnd) || (_assign.TryGetValue(hwnd, out var ws) && ws == index);
+
+    public bool IsSticky(IntPtr hwnd) => _sticky.Contains(hwnd);
+
+    /// <summary>Sticky windows stay visible on every workspace (and so appear in native alt+tab everywhere).</summary>
+    public void SetSticky(IntPtr hwnd, bool sticky, string why)
+    {
+        if (!_assign.TryGetValue(hwnd, out var home)) { Log.Warn(Area, $"SetSticky: window not managed: 0x{hwnd.ToInt64():X}"); return; }
+        if (sticky == _sticky.Contains(hwnd)) return;
+        if (sticky)
+        {
+            _sticky.Add(hwnd);
+            if (_tracker.IsHiddenByUs(hwnd)) ShowWindowNow(hwnd, "became sticky");
+        }
+        else
+        {
+            _sticky.Remove(hwnd);
+            if (home != _active && !_tracker.IsHiddenByUs(hwnd) && Native.IsWindowVisible(hwnd)) HideWindowNow(hwnd, $"no longer sticky, home is workspace {home + 1}");
+        }
+        Log.Info(Area, $"Sticky {(sticky ? "on" : "off")} ({why}): {Native.Describe(hwnd)}");
+        Persist();
+        RaiseChanged();
+    }
+
     // ------------------------------------------------------------------ switching / moving
 
     public void SwitchTo(int index) => SwitchInternal(index, IntPtr.Zero, "command");
@@ -149,7 +181,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         foreach (var w in windows)
         {
             if (!_assign.TryGetValue(w, out var ws)) { _assign[w] = ws = index; } // raced with WindowAdded
-            if (ws == index) { if (_tracker.IsHiddenByUs(w)) toShow.Add(w); }
+            if (ws == index || _sticky.Contains(w)) { if (_tracker.IsHiddenByUs(w)) toShow.Add(w); }
             else if (!_tracker.IsHiddenByUs(w) && Native.IsWindowVisible(w)) toHide.Add(w);
         }
 
@@ -175,6 +207,17 @@ public sealed class WorkspaceManager : IWorkspaceManager
 
     public void MoveWindowTo(IntPtr hwnd, int index, bool follow = false)
     {
+        if (_sticky.Contains(hwnd) && index >= 0 && index < Count)
+        {
+            // An explicit move means "put it on that workspace", which only makes sense for a non-sticky window.
+            _sticky.Remove(hwnd);
+            Log.Info(Area, $"Move clears sticky: {Native.Describe(hwnd)}");
+        }
+        MoveCore(hwnd, index, follow);
+    }
+
+    private void MoveCore(IntPtr hwnd, int index, bool follow)
+    {
         if (index < 0 || index >= Count) { Log.Warn(Area, $"MoveWindowTo({index}) ignored: out of range"); return; }
         if (!_assign.TryGetValue(hwnd, out var from)) { Log.Warn(Area, $"MoveWindowTo: window not managed: 0x{hwnd.ToInt64():X}"); return; }
         _assign[hwnd] = index;
@@ -182,13 +225,14 @@ public sealed class WorkspaceManager : IWorkspaceManager
 
         if (follow) { SwitchInternal(index, hwnd, "move-to-workspace follow"); return; }
 
-        if (index != _active) HideWindowNow(hwnd, $"moved to workspace {index + 1}");
+        var sticky = _sticky.Contains(hwnd);
+        if (index != _active && !sticky) HideWindowNow(hwnd, $"moved to workspace {index + 1}");
         else if (_tracker.IsHiddenByUs(hwnd)) ShowWindowNow(hwnd, "moved to active workspace");
         Persist();
 
         // The moved window may have been focused: hand focus to something still visible here.
         if (_lastFocus.TryGetValue(from, out var lf) && lf == hwnd) _lastFocus.Remove(from);
-        if (index != _active && Native.GetForegroundWindow() is var fg && (fg == hwnd || fg == IntPtr.Zero || !Native.IsWindowVisible(fg)))
+        if (index != _active && !sticky && Native.GetForegroundWindow() is var fg && (fg == hwnd || fg == IntPtr.Zero || !Native.IsWindowVisible(fg)))
         {
             var next = PickFocus(_active);
             if (next != IntPtr.Zero) Native.ForceForeground(next);
@@ -199,7 +243,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
     /// <summary>Remembered last-focused window of the workspace, else the top-most visible one in z-order.</summary>
     private IntPtr PickFocus(int index)
     {
-        bool Usable(IntPtr w) => _assign.TryGetValue(w, out var ws) && ws == index
+        bool Usable(IntPtr w) => IsOnWorkspace(w, index)
                                  && Native.IsWindow(w) && Native.IsWindowVisible(w) && !Native.IsIconic(w);
         if (_lastFocus.TryGetValue(index, out var last) && Usable(last)) return last;
 
@@ -250,26 +294,94 @@ public sealed class WorkspaceManager : IWorkspaceManager
         RaiseChanged();
     });
 
+    private WindowFacts FactsOf(IntPtr hwnd) =>
+        new(_tracker.GetProcessName(hwnd), Native.GetWindowClass(hwnd), Native.GetWindowTitle(hwnd));
+
+    private RuleOutcome Resolve(IntPtr hwnd) =>
+        RuleResolver.Resolve(_rules?.Current ?? RuleSet.Empty, FactsOf(hwnd), _config.Current.Workspaces.AssignRules, Count);
+
     private void Assign(IntPtr hwnd, string reason)
     {
-        var target = _active;
-        var why = "active workspace";
-        var proc = _tracker.GetProcessName(hwnd);
-        foreach (var (key, value) in _config.Current.Workspaces.AssignRules)
+        var outcome = Resolve(hwnd);
+        if (outcome.Ignore)
         {
-            if (!string.Equals(WindowTracker.StripExe(key), proc, StringComparison.OrdinalIgnoreCase)) continue;
-            if (value >= 1 && value <= Count) { target = value - 1; why = $"rule '{key}' -> {value}"; }
-            else Log.Warn(Area, $"Assign rule '{key}' -> {value} is out of range 1..{Count}, ignored");
-            break;
+            Log.Info(Area, $"Ignoring ({reason}) {Native.Describe(hwnd)} via {outcome.Source}");
+            _tracker.Unmanage(hwnd, $"ignored by {outcome.Source}");
+            return;
         }
+        var target = outcome.Workspace ?? _active;
+        var proc = _tracker.GetProcessName(hwnd);
         _assign[hwnd] = target;
-        Log.Info(Area, $"Assigned ({reason}) {Native.Describe(hwnd)} proc={proc} to workspace {target + 1} via {why}");
-        if (target != _active && !_tracker.IsHiddenByUs(hwnd)) HideWindowNow(hwnd, $"assigned to workspace {target + 1} by {why}");
+        if (outcome.Sticky) _sticky.Add(hwnd);
+        Log.Info(Area, $"Assigned ({reason}) {Native.Describe(hwnd)} proc={proc} to workspace {target + 1} via {(outcome.Workspace == null ? "active workspace" : outcome.Source)}" +
+                       (outcome.Sticky ? " (sticky)" : ""));
+
+        // Only for genuinely new windows: restarting the shell must not rearrange an existing desktop.
+        // Placement comes before the hide below, because moving a hidden window would show it.
+        if (reason == "new window")
+        {
+            if (outcome.Rule != null) { Log.Info(Area, $"Applying {outcome.Source} to {Native.Describe(hwnd)}"); RulePlacement.Apply(hwnd, outcome, _config); }
+            else _pending[hwnd] = Environment.TickCount64;
+        }
+        if (target != _active && !outcome.Sticky && !_tracker.IsHiddenByUs(hwnd)) HideWindowNow(hwnd, $"assigned to workspace {target + 1} by {outcome.Source}");
     }
+
+    /// <summary>Applies a resolved outcome to an already managed window (apply-rules, title change).</summary>
+    private void ApplyOutcome(IntPtr hwnd, RuleOutcome o)
+    {
+        if (!_assign.TryGetValue(hwnd, out var current)) return;
+        if (o.Ignore)
+        {
+            if (_tracker.IsHiddenByUs(hwnd)) ShowWindowNow(hwnd, $"ignored by {o.Source}");
+            _sticky.Remove(hwnd);
+            Log.Info(Area, $"Ignoring {Native.Describe(hwnd)} via {o.Source}");
+            _tracker.Unmanage(hwnd, $"ignored by {o.Source}");
+            return;
+        }
+        if (o.Rule != null) RulePlacement.Apply(hwnd, o, _config);
+        // Sticky first when turning it on (no hide/show flicker), last when turning it off.
+        if (o.Rule != null && o.Sticky) SetSticky(hwnd, true, o.Source);
+        if (o.Workspace is { } ws && ws != current) MoveCore(hwnd, ws, follow: false);
+        if (o.Rule != null && !o.Sticky) SetSticky(hwnd, false, o.Source);
+    }
+
+    /// <summary>The apply-rules command: re-evaluates every managed window. Windows no rule or assignRules entry touches stay as they are.</summary>
+    public void ApplyRules()
+    {
+        var touched = 0;
+        foreach (var w in _tracker.ManagedWindows)
+        {
+            Guarded("apply rules", () =>
+            {
+                var o = Resolve(w);
+                if (o.Rule == null && o.Workspace == null) return;
+                ApplyOutcome(w, o);
+                touched++;
+            });
+        }
+        Persist();
+        RaiseChanged();
+        Log.Info(Area, $"apply-rules: applied to {touched} of {_tracker.ManagedWindows.Count} window(s)");
+    }
+
+    private void OnTitleChanged(IntPtr hwnd) => Guarded("title changed", () =>
+    {
+        if (!_pending.TryGetValue(hwnd, out var added)) return;
+        if (!TitleGrace.ShouldReevaluate(added, Environment.TickCount64)) { _pending.Remove(hwnd); return; }
+        var o = Resolve(hwnd);
+        if (o.Rule == null) return;
+        _pending.Remove(hwnd);
+        Log.Info(Area, $"Title of {Native.Describe(hwnd)} now matches {o.Source}");
+        ApplyOutcome(hwnd, o);
+        Persist();
+        RaiseChanged();
+    });
 
     private void OnWindowRemoved(IntPtr hwnd) => Guarded("window removed", () =>
     {
         _assign.Remove(hwnd);
+        _sticky.Remove(hwnd);
+        _pending.Remove(hwnd);
         _ownActionTick.Remove(hwnd);
         _externalSwitchTick.Remove(hwnd);
         foreach (var k in _lastFocus.Where(kv => kv.Value == hwnd).Select(kv => kv.Key).ToList()) _lastFocus.Remove(k);
@@ -280,6 +392,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
     private void OnFocusChanged(IntPtr hwnd) => Guarded("focus changed", () =>
     {
         if (hwnd == IntPtr.Zero || !_assign.TryGetValue(hwnd, out var ws)) return;
+        if (_sticky.Contains(hwnd)) return; // on every workspace: nothing to switch to, and it is no workspace's remembered focus
         _lastFocus[ws] = hwnd;
         if (ws != _active && !RecentlyOwn(hwnd)) SwitchForExternalActivation(hwnd, ws, "became foreground");
     });
@@ -289,7 +402,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         if (!_assign.TryGetValue(hwnd, out var ws)) return; // not assigned yet: WindowAdded will handle it
         if (RecentlyOwn(hwnd)) { Log.Debug(Area, $"Ignoring show event within {OwnActionWindowMs} ms of our own action: 0x{hwnd.ToInt64():X}"); return; }
         _tracker.SetHiddenByUs(hwnd, false); // it is visible now, whoever did it
-        if (ws == _active) { Persist(); return; }
+        if (ws == _active || _sticky.Contains(hwnd)) { Persist(); return; }
         SwitchForExternalActivation(hwnd, ws, "showed itself");
     });
 
@@ -336,6 +449,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
             }
             // Everything is visible now, so make the bookkeeping match: all windows live on the active workspace.
             foreach (var k in _assign.Keys.ToList()) _assign[k] = _active;
+            _sticky.Clear();
             Persist();
             RaiseChanged();
         }
