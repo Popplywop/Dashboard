@@ -139,4 +139,23 @@ public sealed class AttentionTests(ShellFixture shell)
         }
         finally { Cleanup(setup); }
     }
+
+    [E2EFact]
+    public async Task SelfShowRightAfterBeingHidden_IsHiddenAgain_WithoutABadge()
+    {
+        using var _ = shell.UseScratchWorkspace(8);
+        var setup = HiddenOnNine("E2E-attn-quick");
+        var w = setup.Window;
+        try
+        {
+            // No wait for the app's own-action window: a show this soon after our hide used to be ignored and left
+            // the window visible on the wrong workspace. It must be hidden again, but it is no request for attention.
+            w.Show(Win32.SW_SHOW);
+
+            Wait.Until(() => !w.IsVisible, T, "self-shown window is hidden again");
+            await Wait.StaysAsync(async () => !w.IsVisible && shell.ActiveWorkspace() == 8 && setup.Anchor.IsForeground && !await StateAttentionAsync(9),
+                TimeSpan.FromSeconds(1), "window stays hidden, workspace stays 8, anchor keeps the foreground, no attention on workspace 9");
+        }
+        finally { Cleanup(setup); }
+    }
 }

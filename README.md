@@ -225,7 +225,7 @@ Attention: when a window on another workspace flashes its taskbar button, or sho
 does not switch to it. The `workspaces` widget puts a warning-colored underline on that workspace instead. The badge clears
 when you visit the workspace (or the window closes or is moved). A window that showed itself is put back out of sight on its own
 workspace; an app that keeps doing it (more than 3 times within 2 seconds) is left visible, and the next workspace switch
-hides it again.
+hides it again. A window that shows itself within a second after Dashboard hid it is also put back, without a badge.
 
 ### `snap`
 

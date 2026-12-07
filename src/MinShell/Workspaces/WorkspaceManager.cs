@@ -425,19 +425,39 @@ public sealed class WorkspaceManager : IWorkspaceManager
     private void OnShownExternally(IntPtr hwnd) => Guarded("window shown itself", () =>
     {
         if (!_assign.TryGetValue(hwnd, out var ws)) return; // not assigned yet: WindowAdded will handle it
-        if (RecentlyOwn(hwnd)) { Log.Debug(Area, $"Ignoring show event within {OwnActionWindowMs} ms of our own action: 0x{hwnd.ToInt64():X}"); return; }
-        _tracker.SetHiddenByUs(hwnd, false); // it is visible now, whoever did it
-        if (ws == _active || _sticky.Contains(hwnd)) { Persist(); return; }
+        var onActiveOrSticky = ws == _active || _sticky.Contains(hwnd);
+        var recentlyOwn = RecentlyOwn(hwnd);
+        // Only counted when it matters: it records a tick.
+        var tooOften = !onActiveOrSticky && ReshowedTooOften(hwnd);
+        var action = SelfShowPolicy.Decide(onActiveOrSticky, recentlyOwn, Native.IsWindowVisible(hwnd), tooOften);
 
-        if (_attention.OnShownItself(hwnd, ws, _active, false)) AttentionChanged(hwnd, ws, "showed itself");
-        if (ReshowedTooOften(hwnd))
+        switch (action)
         {
-            // Fighting an app that re-shows itself in a loop would burn CPU and flicker; the next switch hides it.
-            Log.Warn(Area, $"Window keeps showing itself, leaving it visible: {Native.Describe(hwnd)}");
-            Persist();
-            return;
+            case SelfShowAction.Ignore:
+                Log.Debug(Area, $"Ignoring show event (within {OwnActionWindowMs} ms of our own action, or already hidden again): 0x{hwnd.ToInt64():X}");
+                return;
+            case SelfShowAction.Track:
+                _tracker.SetHiddenByUs(hwnd, false); // it is visible now, whoever did it
+                Persist();
+                return;
+            case SelfShowAction.LeaveVisible:
+            case SelfShowAction.LeaveVisibleWithAttention:
+                _tracker.SetHiddenByUs(hwnd, false);
+                if (action == SelfShowAction.LeaveVisibleWithAttention && _attention.OnShownItself(hwnd, ws, _active, false))
+                    AttentionChanged(hwnd, ws, "showed itself");
+                Log.Warn(Area, $"Window keeps showing itself, leaving it visible: {Native.Describe(hwnd)}");
+                Persist();
+                return;
+            case SelfShowAction.HideWithAttention:
+                _tracker.SetHiddenByUs(hwnd, false);
+                if (_attention.OnShownItself(hwnd, ws, _active, false)) AttentionChanged(hwnd, ws, "showed itself");
+                HideWindowNow(hwnd, $"showed itself while workspace {ws + 1} is not active");
+                break;
+            case SelfShowAction.HideQuietly:
+                Log.Debug(Area, $"Re-hid window that showed itself within {OwnActionWindowMs} ms of our own action: {Native.Describe(hwnd)}");
+                HideWindowNow(hwnd, $"showed itself right after our own action while workspace {ws + 1} is not active");
+                break;
         }
-        HideWindowNow(hwnd, $"showed itself while workspace {ws + 1} is not active");
         Persist();
         // An app that shows itself usually activates itself too: do not leave focus on a window that is gone again.
         if (Native.GetForegroundWindow() is var fg && (fg == hwnd || fg == IntPtr.Zero || !Native.IsWindowVisible(fg)))
