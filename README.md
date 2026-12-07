@@ -70,7 +70,7 @@ Pages run with a strict CSP (`default-src 'self'`): no inline scripts or styles,
 - **Adding a view**: add `{ "id": "logs", "title": "Logs", "visible": true }` to `src/Dashboard.App/views.json`, create
   `wwwroot/views/logs/index.html` and `logs.js`, and map its API routes in `src/Dashboard.App/Web/Endpoints.cs`.
 - Push subscriptions come from the page: `on(topic, fn)` posts `subscribe` to the host, and `PushHub` sends a topic only
-  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces` (each workspace carries `attention`), `bar.title`, `bar.tray`, `theme.changed`.
+  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces` (each workspace carries `attention`), `bar.title`, `bar.tray`, `theme.changed`, `rules.changed` (rules.json was reloaded or saved).
 
 ## Build and publish
 
@@ -281,7 +281,9 @@ matches, `workspaces.assignRules` still applies.
 
 The `rules` view (`view rules`, hidden by default) edits this file: reorder, edit and delete rules, add one, and Save
 (invalid input is listed and nothing is written). Below the rules it lists the managed windows (process, class, title,
-workspace, monitor, sticky) with a Remember button per window, which runs `remember-window` for it. The page uses
+workspace, monitor, sticky) with a Remember button per window, which runs `remember-window` for it. When rules.json
+changes on disk (`remember-window`, a hand edit) the page reloads it, unless you have unsaved edits: then it
+says so and Refresh loads the file, discarding them. The page uses
 `GET /api/rules`, `PUT /api/rules` (the whole document; validated, an empty body is rejected) and `GET /api/windows`; all
 three need the shell to be enabled.
 

@@ -1,4 +1,4 @@
-import { api } from '../../shared/api.js';
+import { api, on } from '../../shared/api.js';
 import { el } from '../../shared/dom.js';
 import '../../shared/components/view-header.js';
 
@@ -20,6 +20,8 @@ const windowsBody = /** @type {HTMLElement} */ (document.getElementById('windows
  */
 /** @type {RuleRow[]} */
 let rows = [];
+/** True once the user changed something that is not saved yet; a push from the host must not discard it. */
+let dirty = false;
 
 /** @param {WindowRule} r @returns {RuleRow} */
 function toRow(r) {
@@ -163,6 +165,7 @@ function move(i, delta) {
 /** @param {RulesDocument} doc */
 function load(doc) {
   rows = (doc.rules ?? []).map(toRow);
+  dirty = false;
   render();
   showErrors([]);
 }
@@ -232,7 +235,18 @@ document.getElementById('reload')?.addEventListener('click', loadRules);
 document.getElementById('refresh-windows')?.addEventListener('click', loadWindows);
 document.getElementById('add')?.addEventListener('click', () => {
   rows.push(toRow({ match: {} }));
+  dirty = true;
   render();
+});
+// Every edit (typing, checkboxes, snap, reorder and delete buttons) happens inside the list.
+list.addEventListener('input', () => { dirty = true; });
+list.addEventListener('change', () => { dirty = true; });
+list.addEventListener('click', (e) => { if (e.target instanceof Element && e.target.closest('button')) dirty = true; });
+// rules.json changed (remember-window, a hand edit, our own save): reload unless that would throw away edits.
+on('rules.changed', () => {
+  if (dirty) say('rules.json changed outside this page. Refresh loads it and discards your unsaved edits.', true);
+  else loadRules();
+  loadWindows();
 });
 document.getElementById('save')?.addEventListener('click', () => save().catch((err) => say(String(err), true)));
 
