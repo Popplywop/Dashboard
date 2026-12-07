@@ -104,14 +104,21 @@ output), `e2e.trx` (results) and `exitcode.txt`. Exit code: 0 all passed, 1 fail
 A plain `dotnet test` skips these tests: they run only with `DASHBOARD_E2E=1` in an interactive session, and are
 tagged `Category=E2E`. If a run is interrupted and windows stay hidden, run `Dashboard.App.exe --restore`.
 
-## Build and publish
+## Install
 
 ```powershell
-dotnet build
-pwsh -File scripts\publish.ps1     # -> publish\Dashboard.App.exe (framework-dependent, win-x64)
+pwsh -File scripts\install.ps1 -StartAtSignIn -Start     # build, install for you, start now and at every sign-in
+pwsh -File scripts\install.ps1                           # upgrade later: same command
+pwsh -File scripts\uninstall.ps1                         # remove (settings are kept)
 ```
 
-Needs the .NET 11 SDK and the WebView2 runtime (part of Windows 11).
+Per user, no admin rights: the app goes to `%LOCALAPPDATA%\Programs\Dashboard` with a Start menu shortcut. Needs the
+.NET 11 SDK (to build) and the WebView2 runtime (part of Windows 11). **[docs/INSTALL.md](docs/INSTALL.md)** covers
+requirements, taskbar-replacement vs shell mode, upgrading, uninstalling, moving from MinShell and troubleshooting.
+`scripts\tests\install-scripts.tests.ps1` tests the install scripts against temp folders.
+
+To only build a publish folder: `pwsh -File scripts\publish.ps1` (-> `publish\Dashboard.App.exe`, framework-dependent,
+win-x64).
 
 ## Running
 
@@ -137,11 +144,13 @@ Installing sets the per-user value `HKCU\Software\Microsoft\Windows NT\CurrentVe
 shell is untouched). It takes effect at the **next sign-in**.
 
 ```powershell
-pwsh -File scripts\install-shell.ps1 -ExePath C:\path\to\publish\Dashboard.App.exe   # asks you to type YES
+pwsh -File scripts\install-shell.ps1 -ExePath "$env:LOCALAPPDATA\Programs\Dashboard\Dashboard.App.exe"   # asks you to type YES
 # sign out, sign back in
 ```
 
-The previous value is backed up to `%LOCALAPPDATA%\MinShell\shell-backup.json`. When explorer is not running the app
+Install first with `scripts\install.ps1` and point it at the installed exe, not at `publish\` (the next build would
+replace the exe under your running shell). The previous value is backed up to `%LOCALAPPDATA%\MinShell\shell-backup.json`;
+switching from an exe this script installed before (MinShell, another folder) keeps the backup of your original shell. When explorer is not running the app
 provides a desktop window with your wallpaper, runs your startup apps once per session, hosts the notification area,
 and sets the monitor work areas itself. Quitting in shell mode leaves you with no shell until you start one (see below).
 
