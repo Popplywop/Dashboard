@@ -162,4 +162,48 @@ public sealed class ConfigPathsTests : IDisposable
 
         Assert.Equal(77, service.Load().Bar.Height);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ResolveOverride_NullOrBlank_ReturnsNull(string? value)
+        => Assert.Null(ConfigPaths.ResolveOverride(value));
+
+    [Fact]
+    public void ResolveOverride_AbsolutePath_IsReturnedAsIs()
+        => Assert.Equal(Sub("cfg"), ConfigPaths.ResolveOverride(Sub("cfg")));
+
+    [Fact]
+    public void ResolveOverride_TrimsWhitespaceAndQuotes()
+    {
+        Assert.Equal(Sub("cfg"), ConfigPaths.ResolveOverride("  \"" + Sub("cfg") + "\"  "));
+        Assert.Equal(Sub("cfg"), ConfigPaths.ResolveOverride("\"" + Sub("cfg") + "\""));
+    }
+
+    [Fact]
+    public void ResolveOverride_RelativePath_ResolvesAgainstCurrentDirectory()
+        => Assert.Equal(Path.GetFullPath("some-rel-dir"), ConfigPaths.ResolveOverride("some-rel-dir"));
+
+    [Fact]
+    public void ResolveOverride_ExpandsEnvironmentVariables()
+    {
+        const string name = "DASHBOARD_TEST_RESOLVE_ROOT";
+        Environment.SetEnvironmentVariable(name, _root);
+        try
+        {
+            Assert.Equal(Sub("cfg"), ConfigPaths.ResolveOverride("%" + name + "%" + Path.DirectorySeparatorChar + "cfg"));
+        }
+        finally { Environment.SetEnvironmentVariable(name, null); }
+    }
+
+    [Fact]
+    public void ResolveOverride_DoesNotCreateTheDirectory()
+    {
+        var dir = Sub("never-created");
+
+        ConfigPaths.ResolveOverride(dir);
+
+        Assert.False(Directory.Exists(dir));
+    }
 }

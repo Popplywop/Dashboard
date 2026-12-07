@@ -14,6 +14,18 @@ public static class ConfigPaths
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".minshell");
 
     /// <summary>
+    /// Turns the --Shell:ConfigDir value into a full path (quotes trimmed, %VARS% expanded, relative paths resolved
+    /// against the current directory); null when not set.
+    /// </summary>
+    public static string? ResolveOverride(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var trimmed = value.Trim().Trim('"').Trim();
+        if (trimmed.Length == 0) return null;
+        return Path.GetFullPath(Environment.ExpandEnvironmentVariables(trimmed));
+    }
+
+    /// <summary>
     /// Copies <paramref name="legacyDir"/> to <paramref name="newDir"/> when the new folder does not exist yet.
     /// The legacy folder is never modified, so the user can fall back to the old build. Returns true only when a copy
     /// was made. An existing new folder (even an empty one) always wins, so the copy never runs twice.

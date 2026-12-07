@@ -19,6 +19,9 @@ static class Program
     /// Dashboard.App.exe --cmd "..."     send a command to the running instance, print the reply
     /// Dashboard.App.exe --restore       recover hidden windows / taskbar / work area after a crash, then exit
     /// Dashboard.App.exe --Shell:Enabled=false   dashboard views only
+    /// Dashboard.App.exe --Shell:ConfigDir=PATH  use PATH instead of %USERPROFILE%\.dashboard (config, rules, www, views.json,
+    ///                                           WebView2 profile; no legacy migration). Logs, recovery files, pipe and mutex stay global.
+    /// Dashboard.App.exe --Shell:DevToolsPort=N  open the WebView2 remote debugging port N on 127.0.0.1 (tests only)
     /// </summary>
     [STAThread]
     static int Main(string[] args)
@@ -33,24 +36,32 @@ static class Program
         // Applies <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode> from the csproj.
         ApplicationConfiguration.Initialize();
 
-        var shell = new ShellHost();
-        if (!shell.AcquireSingleInstance())
-            return 2;
-        shell.HookCrashHandlers();
-
-        // After the single-instance check so two starting instances cannot race on the copy, and before anything
-        // reads the config folder (ConfigService.Load, StaticFiles).
-        ConfigPaths.MigrateLegacy(ConfigPaths.LegacyDirectory, ConfigPaths.DefaultDirectory);
-
-        // The shell's UI thread is this one; hooks and windows are created here and events marshal back to it.
-        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
-        UiThread.Initialize();
-
+        // Creating the builder starts nothing; it is needed this early only to read Shell:ConfigDir, because the
+        // shell's ConfigService is fixed at construction.
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
             Args = args,
             ContentRootPath = AppContext.BaseDirectory,
         });
+        var configDir = ConfigPaths.ResolveOverride(builder.Configuration["Shell:ConfigDir"]);
+
+        var shell = new ShellHost(configDir);
+        if (!shell.AcquireSingleInstance())
+            return 2;
+        shell.HookCrashHandlers();
+
+        // After the single-instance check so two starting instances cannot race on the copy, and before anything
+        // reads the config folder (ConfigService.Load, StaticFiles). Never with an override: it must not read the
+        // user's real profile.
+        if (configDir is null)
+            ConfigPaths.MigrateLegacy(ConfigPaths.LegacyDirectory, ConfigPaths.DefaultDirectory);
+        else
+            Log.Info("App", $"Config directory override: {configDir} (legacy migration skipped)");
+
+        // The shell's UI thread is this one; hooks and windows are created here and events marshal back to it.
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        UiThread.Initialize();
+
         builder.Configuration.AddUserSecrets(typeof(Program).Assembly, optional: true);
         builder.Logging.AddProvider(new ShellLogProvider()); // one log file for shell and dashboard
 

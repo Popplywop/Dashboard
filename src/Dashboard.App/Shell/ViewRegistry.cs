@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Dashboard.Core.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using MinShell.Core;
 
 namespace Dashboard.App.Shell;
 
@@ -20,22 +23,22 @@ public sealed record ViewBounds(int X, int Y, int Width, int Height)
 
 /// <summary>
 /// The shipped views.json (next to the exe) defines which views exist. The user's visibility and bounds
-/// are saved to %LOCALAPPDATA%\Dashboard\views.json and merged over it on start.
+/// are saved to %LOCALAPPDATA%\Dashboard\views.json (or <Shell:ConfigDir>\views.json) and merged over it on start.
 /// </summary>
-public sealed partial class ViewRegistry(ILogger<ViewRegistry> logger)
+public sealed partial class ViewRegistry(ILogger<ViewRegistry> logger, IConfiguration configuration)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    public static string DataFolder { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Dashboard");
+    private readonly string _statePath = AppPaths.ViewStatePath(
+        ConfigPaths.ResolveOverride(configuration["Shell:ConfigDir"]),
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
 
     private static string DefaultsPath => Path.Combine(AppContext.BaseDirectory, "views.json");
-    private static string StatePath => Path.Combine(DataFolder, "views.json");
 
     public List<ViewDefinition> Load()
     {
         var defaults = Read(DefaultsPath) ?? [];
-        var saved = (Read(StatePath) ?? []).ToDictionary(v => v.Id, StringComparer.OrdinalIgnoreCase);
+        var saved = (Read(_statePath) ?? []).ToDictionary(v => v.Id, StringComparer.OrdinalIgnoreCase);
 
         var views = new List<ViewDefinition>();
         foreach (var view in defaults)
@@ -59,14 +62,14 @@ public sealed partial class ViewRegistry(ILogger<ViewRegistry> logger)
     {
         try
         {
-            Directory.CreateDirectory(DataFolder);
-            var temp = StatePath + ".tmp";
+            Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
+            var temp = _statePath + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(new ViewsFile([.. views]), JsonOptions));
-            File.Move(temp, StatePath, overwrite: true);
+            File.Move(temp, _statePath, overwrite: true);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Could not save layout to {Path}", StatePath);
+            logger.LogWarning(ex, "Could not save layout to {Path}", _statePath);
         }
     }
 
