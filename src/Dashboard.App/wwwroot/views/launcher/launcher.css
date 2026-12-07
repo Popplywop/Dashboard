@@ -1,4 +1,4 @@
-/* The launcher card. Variables come from /api/theme.css; override in %USERPROFILE%\.minshell\www\user\user.css.
+/* The launcher card. Variables come from /api/theme.css; override in %USERPROFILE%\.dashboard\www\user\user.css.
    The window sizes itself to this page's height (see launcher.js), so keep the layout content-sized. */
 
 :root {

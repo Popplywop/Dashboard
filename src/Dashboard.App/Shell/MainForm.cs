@@ -129,6 +129,9 @@ public sealed class MainForm : Form
     private void WireShellPushes()
     {
         _shell.ConfigChanged += _ => _web.Hub.Publish("theme.changed", null);
+        // The rules view stays alive while hidden, so without this it would show (and could save back) the
+        // rules as they were when it first loaded, losing edits made by remember-window or by hand.
+        if (_shell.Rules is { } rules) rules.Changed += _ => _web.Hub.Publish("rules.changed", null);
         if (_shell.BarData is not { } data) return;
         data.StatsChanged += stats => _web.Hub.Publish("bar.stats", stats);
         data.WorkspacesChanged += list => _web.Hub.Publish("bar.workspaces", list);

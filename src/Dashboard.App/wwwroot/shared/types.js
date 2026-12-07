@@ -18,4 +18,34 @@
  * @property {unknown} data
  */
 
+/**
+ * MinShell.Rules.WindowRule (rules.json). Absent and null fields mean "not set".
+ * @typedef {Object} WindowRule
+ * @property {string | null} [name]
+ * @property {{ process?: string | null, class?: string | null, title?: string | null }} match
+ * @property {number | null} [workspace]  1-based
+ * @property {number | 'primary' | null} [monitor]  1-based, left to right then top to bottom
+ * @property {boolean} [sticky]
+ * @property {boolean} [ignore]
+ * @property {string | null} [snap]
+ * @property {boolean} [maximize]
+ */
+
+/**
+ * @typedef {Object} RulesDocument
+ * @property {WindowRule[]} rules
+ */
+
+/**
+ * MinShell.Rules.ManagedWindowDto (GET /api/windows)
+ * @typedef {Object} ManagedWindow
+ * @property {string} hwnd  "0x1A2B"
+ * @property {string} process
+ * @property {string} class
+ * @property {string} title
+ * @property {number | null} workspace  1-based
+ * @property {number | null} monitor    1-based
+ * @property {boolean} sticky
+ */
+
 export {};

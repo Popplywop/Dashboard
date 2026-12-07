@@ -28,7 +28,7 @@ public sealed record BatteryStat(int Percent, bool Charging, bool PluggedIn);
 public sealed record NetworkStat(bool Connected, bool Wireless, string Name, string Ip);
 public sealed record VolumeStat(int Percent, bool Muted);
 
-public sealed record WorkspaceStat(int Number, string Name, bool Active, int Windows);
+public sealed record WorkspaceStat(int Number, string Name, bool Active, int Windows, bool Attention);
 
 public sealed record TrayIconStat(string Key, string Tooltip, string Process, int Revision);
 
@@ -266,7 +266,7 @@ public sealed class BarDataService : IDisposable
     private void RefreshWorkspaces()
     {
         var list = _workspaces.GetWorkspaces()
-            .Select(w => new WorkspaceStat(w.Index + 1, w.Name, w.IsActive, w.WindowCount))
+            .Select(w => new WorkspaceStat(w.Index + 1, w.Name, w.IsActive, w.WindowCount, w.Attention))
             .ToList();
         if (list.SequenceEqual(Workspaces)) return; // Changed fires on every window move between workspaces
         Workspaces = list;

@@ -1,6 +1,7 @@
 using System.IO;
 using MinShell.Core;
 using MinShell.Interop;
+using MinShell.Rules;
 
 namespace MinShell.WindowManagement;
 
@@ -30,6 +31,7 @@ public sealed class WindowTracker : IWindowTracker
     };
 
     private readonly ConfigService _config;
+    private readonly RulesStore? _rules;
     private readonly List<IntPtr> _managed = new();
     private readonly HashSet<IntPtr> _managedSet = new();
     private readonly HashSet<IntPtr> _hiddenByUs = new();
@@ -44,7 +46,7 @@ public sealed class WindowTracker : IWindowTracker
     private IntPtr _focused;
     private bool _started;
 
-    public WindowTracker(ConfigService config) { _config = config; }
+    public WindowTracker(ConfigService config, RulesStore? rules = null) { _config = config; _rules = rules; }
 
     public event Action<IntPtr>? WindowAdded;
     public event Action<IntPtr>? WindowRemoved;
@@ -237,6 +239,9 @@ public sealed class WindowTracker : IWindowTracker
         WindowRemoved?.Invoke(hwnd);
     }
 
+    /// <summary>Stops managing a window that became ignored (a rule changed or its title now matches one).</summary>
+    internal void Unmanage(IntPtr hwnd, string reason) => Remove(hwnd, reason);
+
     /// <summary>Repairs missed events: drops dead/invisible windows, picks up windows we never heard about.</summary>
     private void Reconcile()
     {
@@ -285,6 +290,13 @@ public sealed class WindowTracker : IWindowTracker
         foreach (var ignored in _config.Current.Workspaces.IgnoreProcesses)
             if (string.Equals(StripExe(ignored), proc, StringComparison.OrdinalIgnoreCase))
                 return $"ignored process {proc}";
+
+        if (_rules != null)
+        {
+            var outcome = RuleResolver.Resolve(_rules.Current, new WindowFacts(proc, cls, Native.GetWindowTitle(hwnd)),
+                new Dictionary<string, int>(), 1);
+            if (outcome.Ignore) return $"ignored by {outcome.Source}";
+        }
         return null;
     }
 

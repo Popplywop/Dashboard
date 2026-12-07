@@ -30,6 +30,12 @@ public static class KeyParser
         return d;
     }
 
+    /// <summary>
+    /// Win+L (with any other modifiers) locks the workstation inside the OS; swallowing it is unreliable and
+    /// would risk a user locked out of their own binds, so it is never bindable.
+    /// </summary>
+    public static bool IsReserved(KeyMods mods, int vk) => (mods & KeyMods.Win) != 0 && vk == 0x4C;
+
     public static bool TryParse(string? text, out KeyMods mods, out int vk, out string error)
     {
         mods = KeyMods.None; vk = 0; error = "";

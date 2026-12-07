@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Window rules</title>
+  <link rel="stylesheet" href="/shared/theme.css">
+  <link rel="stylesheet" href="./rules.css">
+  <link rel="stylesheet" href="/user/user.css">
+  <script type="module" src="./rules.js"></script>
+</head>
+<body>
+  <view-header heading="Window rules">
+    <button type="button" id="reload" class="icon-button" title="Reload rules" aria-label="Reload rules">&#xE72C;</button>
+  </view-header>
+  <main class="view-body">
+    <section class="rules">
+      <h2 class="section-title">Rules <span class="hint">first match wins</span></h2>
+      <div id="rules-list"></div>
+      <div class="actions">
+        <button type="button" id="add" class="button">Add rule</button>
+        <button type="button" id="save" class="button button--primary">Save</button>
+      </div>
+      <ul id="errors" class="errors" hidden></ul>
+    </section>
+    <section class="windows">
+      <h2 class="section-title">Managed windows
+        <button type="button" id="refresh-windows" class="button">Refresh</button>
+      </h2>
+      <table class="windows-table">
+        <thead>
+          <tr><th>Process</th><th>Class</th><th>Title</th><th>WS</th><th>Mon</th><th>Sticky</th><th></th></tr>
+        </thead>
+        <tbody id="windows-body"></tbody>
+      </table>
+    </section>
+  </main>
+  <footer id="status" class="status" role="status"></footer>
+</body>
+</html>

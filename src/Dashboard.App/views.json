@@ -1,5 +1,6 @@
 {
   "views": [
-    { "id": "prs", "title": "Pull requests", "visible": true, "bounds": null }
+    { "id": "prs", "title": "Pull requests", "visible": true, "bounds": null },
+    { "id": "rules", "title": "Window rules", "visible": false, "bounds": null }
   ]
 }

@@ -32,15 +32,17 @@ keybinds and window management work even if WebView2 fails. Then the WebView2 en
 Closing the hidden `MainForm` (tray > Exit, bar menu > Quit, `quit`) always restores hidden windows, the taskbar and the
 work area.
 
-The shell's state and config stay where MinShell kept them, so an existing setup carries over: config in
-`%USERPROFILE%\.minshell\config.json`, logs and recovery files in `%LOCALAPPDATA%\MinShell\`. The IPC pipe and the
-single-instance mutex also keep their names, so the old `MinShell.exe` and this app cannot run at the same time.
+Config lives in `%USERPROFILE%\.dashboard\` (`config.json`, the `www` override folder). On the first start, if
+`.dashboard` does not exist and the old `%USERPROFILE%\.minshell` does, its contents are copied over once (and logged);
+`.minshell` is left untouched, so delete it yourself once you are happy. Logs and recovery files stay in
+`%LOCALAPPDATA%\MinShell\`. The IPC pipe and the single-instance mutex also keep their names, so the old
+`MinShell.exe` and this app cannot run at the same time.
 
 ## Customizing
 
 Pages are served from two folders. A file in the first one wins:
 
-1. `%USERPROFILE%\.minshell\www\`: yours (create it; `open-config-folder` opens its parent)
+1. `%USERPROFILE%\.dashboard\www\`: yours (create it; `open-config-folder` opens its parent)
 2. the app's `wwwroot\` (in Debug builds, the source folder, so F5 in a page picks up edits)
 
 So you can:
@@ -62,13 +64,13 @@ Pages run with a strict CSP (`default-src 'self'`): no inline scripts or styles,
 - **Tray icon** (hidden with the taskbar in taskbar-replacement mode; use the bar instead): shows or hides views and exits.
 - **Views**: drag one by its header and resize it from its edges. When you let go, it snaps to nearby views or the screen
   edge with a 10px gap. Layout is saved to `%LOCALAPPDATA%\Dashboard\views.json`. Toggle all with `views-toggle`
-  (`alt+d`) or the bar's `views` widget, one with `view <id>`. Views are never hidden by workspaces.
+  (`win+alt+d`) or the bar's `views` widget, one with `view <id>`. Views are never hidden by workspaces.
 - **Fake data**: `GitHub:UseFakeData` in `src/Dashboard.App/appsettings.json` is `true`. Set it to `false` to run
   `gh pr list` for real (set `GitHub:Repo` to `owner/name`, or `GitHub:WorkingDirectory` to a clone).
 - **Adding a view**: add `{ "id": "logs", "title": "Logs", "visible": true }` to `src/Dashboard.App/views.json`, create
   `wwwroot/views/logs/index.html` and `logs.js`, and map its API routes in `src/Dashboard.App/Web/Endpoints.cs`.
 - Push subscriptions come from the page: `on(topic, fn)` posts `subscribe` to the host, and `PushHub` sends a topic only
-  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces`, `bar.title`, `bar.tray`, `theme.changed`.
+  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces` (each workspace carries `attention`), `bar.title`, `bar.tray`, `theme.changed`, `rules.changed` (rules.json was reloaded or saved).
 
 ## Build and publish
 
@@ -128,7 +130,7 @@ uninstall script (it only edits the per-user `HKCU` value).
 
 ## Configuration
 
-File: `%USERPROFILE%\.minshell\config.json` (JSON, comments and trailing commas allowed; property names are
+File: `%USERPROFILE%\.dashboard\config.json` (JSON, comments and trailing commas allowed; property names are
 case-insensitive camelCase). Written with defaults on first run and **hot reloaded** when saved (also
 `reload-config`). A parse error keeps the previous config and logs an error. Changing only non-bar settings
 (keybinds, workspaces, launcher...) does not rebuild the bars.
@@ -182,7 +184,13 @@ none it is skipped with a console warning.
 | `count` | `9` | Number of workspaces (1 to 20) |
 | `names` | `[]` | Display names, index 0 = workspace 1; missing entries use the number |
 | `ignoreProcesses` | `["MinShell"]` | Process names (without `.exe`) never managed or hidden |
-| `assignRules` | `{}` | Process name -> workspace number (1-based) applied when a window first appears |
+| `assignRules` | `{}` | Process name -> workspace number (1-based) applied when a window first appears. [Window rules](#window-rules) in `rules.json` are checked first; this is the fallback |
+
+Attention: when a window on another workspace flashes its taskbar button, or shows itself or takes the foreground, Dashboard
+does not switch to it. The `workspaces` widget puts a warning-colored underline on that workspace instead. The badge clears
+when you visit the workspace (or the window closes or is moved). A window that showed itself is put back out of sight on its own
+workspace; an app that keeps doing it (more than 3 times within 2 seconds) is left visible, and the next workspace switch
+hides it again.
 
 ### `snap`
 
@@ -203,24 +211,86 @@ none it is skipped with a console warning.
 
 ### `keybinds`
 
-A list of `{ "keys": "alt+1", "command": "workspace 1" }`. Modifiers: `ctrl`, `alt`, `shift`, `win`. Exact modifier
+A list of `{ "keys": "win+1", "command": "workspace 1" }`. Modifiers: `ctrl`, `alt`, `shift`, `win`. Exact modifier
 match; the last duplicate wins; invalid entries are skipped with a warning. Setting `"keybinds": []` disables all binds.
+`win+l` (any modifiers) is the OS lock screen and can never be bound.
 
-Default keybinds:
+Default keybinds (Win-based, so `alt+tab`, `alt+f`, `alt+e`, `alt+d`, `alt+space`, `alt+enter` and `alt+f4` keep their
+native meaning in every app):
 
-| Keys | Command | Keys | Command |
-| --- | --- | --- | --- |
-| `alt+1` .. `alt+9` | `workspace 1..9` | `alt+shift+1` .. `9` | `move-to-workspace 1..9` |
-| `alt+h` / `alt+l` | `focus left` / `focus right` | `alt+k` / `alt+j` | `focus up` / `focus down` |
-| `alt+shift+h` / `l` | `snap left` / `snap right` | `alt+shift+k` / `j` | `snap top` / `snap bottom` |
-| `alt+f` | `maximize-toggle` | `alt+c` | `center` |
-| `alt+m` | `minimize` | `alt+shift+q` | `close` |
-| `alt+tab` | `workspace-next` | `alt+shift+tab` | `workspace-prev` |
-| `alt+space` | `launcher` | `alt+enter` | `terminal` |
-| `alt+e` | `explorer` | `alt+shift+r` | `reload-config` |
-| `alt+d` | `views-toggle` | `ctrl+alt+shift+x` | `emergency-restore` |
+| Keys | Command |
+| --- | --- |
+| `win+1` .. `win+9` | `workspace 1..9` |
+| `win+shift+1` .. `9` | `move-to-workspace 1..9` |
+| `win+ctrl+right` / `win+ctrl+left` | `workspace-next` / `workspace-prev` |
+| `win+alt+left/right/up/down` | `focus left/right/up/down` |
+| `win+alt+shift+left/right/up/down` | `snap left/right/top/bottom` |
+| `win+alt+c` | `center` |
+| `win+alt+f` | `maximize-toggle` |
+| `win+space` | `launcher` |
+| `win+enter` | `terminal` |
+| `win+e` | `explorer` |
+| `win+alt+d` | `views-toggle` |
+| `win+alt+r` | `reload-config` |
+| `win+alt+s` | `sticky-toggle` |
+| `ctrl+alt+shift+x` | `emergency-restore` |
 
-`alt+d` is new; a config.json written by an older version keeps its own keybind list, so add it there yourself.
+There are no default binds for `minimize` and `close`: the native `win+down` and `alt+f4` cover them.
+
+An old default keybind list (the alt-based one of earlier versions) is replaced automatically by the new defaults when
+the config is loaded; only the `keybinds` property of config.json is rewritten and the original file is kept as
+`config.json.bak`. A customised list is kept as it is, and each bind that takes over `alt+tab`, `alt+f`, `alt+e`,
+`alt+d`, `alt+space`, `alt+enter` or `alt+f4` is logged as a warning.
+
+## Window rules
+
+File: `%USERPROFILE%\.dashboard\rules.json` (JSON, comments and trailing commas allowed). Hot reloaded when saved; a parse
+or validation error keeps the previous rules and logs an error. The file is written atomically by Dashboard
+(`remember-window`), and comments are lost when it does; edit by hand or with the commands below.
+
+```json
+{
+  "rules": [
+    {
+      "name": "Slack on 3, right screen",
+      "match": { "process": "slack", "class": null, "title": "regex or null" },
+      "workspace": 3,
+      "monitor": 2,
+      "sticky": false,
+      "ignore": false,
+      "snap": "right",
+      "maximize": false
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `match.process` | Process name without `.exe`, case-insensitive |
+| `match.class` | Window class, exact, case-insensitive |
+| `match.title` | .NET regex, case-insensitive, unanchored (100 ms timeout) |
+| `workspace` | Workspace number (1-based); out of range is ignored |
+| `monitor` | `1`, `2`, ... counted left to right, then top to bottom, or `"primary"`. A monitor that does not exist leaves the window where it is. The window keeps its relative position and size inside the work area |
+| `sticky` | Shown on every workspace (never hidden by switches, so it also appears in native alt+tab everywhere) |
+| `ignore` | Never managed, like `ignoreProcesses` |
+| `snap`, `maximize` | Applied after placement |
+
+All given `match` fields must match, and a rule with no `match` field never matches. The first matching rule wins; when none
+matches, `workspaces.assignRules` still applies.
+
+The `rules` view (`view rules`, hidden by default) edits this file: reorder, edit and delete rules, add one, and Save
+(invalid input is listed and nothing is written). Below the rules it lists the managed windows (process, class, title,
+workspace, monitor, sticky) with a Remember button per window, which runs `remember-window` for it. When rules.json
+changes on disk (`remember-window`, a hand edit) the page reloads it, unless you have unsaved edits: then it
+says so and Refresh loads the file, discarding them. The page uses
+`GET /api/rules`, `PUT /api/rules` (the whole document; validated, an empty body is rejected) and `GET /api/windows`; all
+three need the shell to be enabled.
+
+Rules are applied when a window first appears, not to windows that are already open when the shell starts (run
+`apply-rules` for those). A window that no rule matched yet is re-evaluated when its title changes during the first 5 seconds
+(browsers set their title late). Placement is skipped for windows hidden on another workspace, because moving them would
+show them.
 
 ## Commands
 
@@ -236,6 +306,10 @@ Default keybinds:
 | `maximize-toggle` | Maximize or restore |
 | `center` | Center at `snap.centerWidth` x `snap.centerHeight` |
 | `minimize`, `close` | Minimize / `WM_CLOSE` |
+| `sticky-toggle` | Show the focused window on every workspace, or back on its own (until restart) |
+| `remember-window [0xHWND]` | Write a rule for the focused window, or for the given managed window (process + class, current workspace, monitor, sticky), at the top of `rules.json`, replacing an existing one |
+| `forget-window` | Remove the rules whose match is exactly the focused window's process + class |
+| `apply-rules` | Re-apply `rules.json` (and `assignRules`) to every current window |
 | `move-to-monitor next\|prev` | Move the focused window to another monitor |
 | `list-windows` | Log every managed window (workspace, process, rect) |
 | `exec <program> [args...]` | Start a process |
@@ -245,7 +319,7 @@ Default keybinds:
 | `emergency-restore` | Show every hidden window and the Windows taskbar |
 | `volume up\|down\|mute\|set <0-100>` | Master volume of the default output device |
 | `view <id>`, `views-show`, `views-hide`, `views-toggle` | Show / hide dashboard views |
-| `open-config-folder` | Open `%USERPROFILE%\.minshell` (config and the `www` override folder) |
+| `open-config-folder` | Open `%USERPROFILE%\.dashboard` (config and the `www` override folder) |
 | `quit` | Exit (restores windows, taskbar, work area) |
 
 ## IPC
@@ -287,8 +361,10 @@ State files in `%LOCALAPPDATA%\MinShell\` (all removed on orderly exit; leftover
 - The `tray` widget only works in shell mode; in explorer mode explorer owns the notification area. Balloon
   notifications are not displayed. The AppBar/icon-position replies of the tray host are minimal.
 - The desktop window shows the wallpaper and a small menu; there are no desktop icons and "show desktop" does not work.
+- An attention badge does not clear when an app stops flashing: Windows sends the same notification for title changes, so it stays until you visit the workspace.
+- Native alt+tab shows only the current workspace's windows plus sticky ones, because the others are hidden.
 - Workspaces hide windows with `SW_HIDE`; windows of elevated (admin) processes cannot be hidden from a normal MinShell and
-  stay visible on every workspace (logged as a warning). Apps that re-show themselves pull you to their workspace.
+  stay visible on every workspace (logged as a warning).
 - Store apps/UWP are not in the launcher index (only `.lnk`, `.url`, `.appref-ms` shortcuts and files).
 - The `media` widget is not implemented. Right-clicking anywhere on the bar except a tray icon opens the bar menu. A
   changed `bar` section recreates the bars (brief flicker); other settings apply in place, and the launcher
@@ -296,6 +372,9 @@ State files in `%LOCALAPPDATA%\MinShell\` (all removed on orderly exit; leftover
 - Each bar and the launcher is a WebView2 page, so memory use is higher than the old WPF MinShell (all pages share one
   browser process). The bar window refuses activation (`WS_EX_NOACTIVATE`, `MA_NOACTIVATE`), but whether WebView2 ever
   takes focus when the bar is clicked has not been verified interactively yet.
+- The default binds take over Windows shortcuts that Dashboard swallows while it runs: `win+space` (input language switch),
+  `win+e`, `win+ctrl+left/right` (Windows virtual desktops), `win+alt+d` (date flyout) and `win+alt+r` (Game Bar
+  recording). Remove or change those entries in `keybinds` if you need them.
 - `Alt` is injected to win the foreground lock on some focus changes, which can briefly show Alt key tips in some apps.
 - `quit` in shell mode leaves no shell running; start `explorer.exe` from Task Manager if you want one.
 - The low-level keyboard hook is reinstalled every 30 s as protection against Windows silently dropping hooks.

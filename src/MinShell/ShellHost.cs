@@ -5,6 +5,7 @@ using MinShell.Core;
 using MinShell.Hotkeys;
 using MinShell.Interop;
 using MinShell.Launcher;
+using MinShell.Rules;
 using MinShell.Shell;
 using MinShell.WindowManagement;
 using MinShell.Workspaces;
@@ -38,6 +39,24 @@ public sealed class ShellHost
 
     /// <summary>False when the shell is disabled (Shell:Enabled=false): only commands and IPC run.</summary>
     public bool ShellEnabled { get; private set; }
+
+    /// <summary>rules.json; null until the shell started (and when it is disabled).</summary>
+    public RulesStore? Rules { get; private set; }
+
+    /// <summary>Managed windows for the rules page. UI thread only; empty when the shell is not running.</summary>
+    public IReadOnlyList<ManagedWindowDto> GetManagedWindows()
+    {
+        if (_tracker == null || _workspaces == null) return [];
+        var monitors = WindowGeometry.GetMonitors();
+        var bounds = monitors.Select(m => m.Bounds).ToList();
+        return _tracker.ManagedWindows.Select(w =>
+        {
+            var here = WindowGeometry.MonitorOf(w);
+            var monitor = here == null ? null : MonitorOrder.PositionOf(monitors.FindIndex(m => m.Handle == here.Handle), bounds);
+            return new ManagedWindowDto($"0x{w.ToInt64():X}", _tracker.GetProcessName(w), Native.GetWindowClass(w), _tracker.GetTitle(w),
+                _workspaces.WorkspaceOf(w) + 1, monitor, _workspaces.IsSticky(w));
+        }).ToList();
+    }
 
     public BarDataService? BarData => _barData;
     public LauncherService? Launcher => _launcher;
@@ -120,12 +139,18 @@ public sealed class ShellHost
             if (!ShellEnvironment.IsExplorerShellRunning())
                 ShellEnvironment.InitializeAsShell(Config);
 
-            _tracker = new WindowTracker(Config);
+            // Before the tracker: it consults the rules (ignore) while scanning the initial windows.
+            Rules = new RulesStore(Config.RulesPath);
+            Rules.Load();
+            Rules.Watch();
+
+            _tracker = new WindowTracker(Config, Rules);
             _tracker.Start();
 
-            _workspaces = new WorkspaceManager(_tracker, Config);
+            _workspaces = new WorkspaceManager(_tracker, Config, Rules);
             _workspaces.Start();
             WindowCommands.Register(Commands, _tracker, _workspaces, Config);
+            RuleCommands.Register(Commands, _tracker, _workspaces, Rules);
 
             _tray = new TrayHost();
             if (!ShellEnvironment.IsExplorerShellRunning())
@@ -282,6 +307,7 @@ public sealed class ShellHost
         Log.Guard("App", "stop tracker", () => _tracker?.Stop());
         Log.Guard("App", "stop tray", () => _tray?.Stop());
         Log.Guard("App", "show taskbar", () => _taskbarHider?.Show());
+        Log.Guard("App", "dispose rules", () => Rules?.Dispose());
         Log.Guard("App", "dispose config", () => Config.Dispose());
         Log.Info("App", "Shutdown complete");
         Log.Flush();

@@ -1,12 +1,13 @@
 using System.Reflection;
 using Microsoft.Extensions.Logging;
+using MinShell.Core;
 
 namespace Dashboard.App.Web;
 
 public sealed record StaticFile(byte[] Content, string ContentType);
 
 /// <summary>
-/// Serves files for https://app.local/*. Looks in the user folder (%USERPROFILE%\.minshell\www) first, then the app's
+/// Serves files for https://app.local/*. Looks in the user folder (%USERPROFILE%\.dashboard\www) first, then the app's
 /// wwwroot, so any shipped page, script or stylesheet can be overridden by dropping a file with the same path into the
 /// user folder. Rejects anything that resolves outside a root. /user/user.css is always served (empty when absent).
 /// </summary>
@@ -37,8 +38,7 @@ public sealed class StaticFiles
     public StaticFiles(ILogger<StaticFiles> logger)
     {
         Root = ResolveRoot();
-        UserRoot = Path.GetFullPath(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".minshell", "www"));
+        UserRoot = Path.GetFullPath(Path.Combine(ConfigPaths.DefaultDirectory, "www"));
         _roots = [UserRoot, Root];
         logger.LogInformation("Serving static files from {UserRoot} (overrides), then {Root}", UserRoot, Root);
     }

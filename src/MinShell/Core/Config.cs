@@ -1,11 +1,13 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using MinShell.Hotkeys;
 
 namespace MinShell.Core;
 
 // ---------------------------------------------------------------------------
-// Config schema. File: %USERPROFILE%\.minshell\config.json (JSON with comments).
+// Config schema. File: %USERPROFILE%\.dashboard\config.json (JSON with comments).
 // Written with defaults on first run; hot-reloaded on save.
 // ---------------------------------------------------------------------------
 
@@ -109,7 +111,33 @@ public sealed class KeybindConfig
     public KeybindConfig() { }
     public KeybindConfig(string keys, string command) { Keys = keys; Command = command; }
 
+    /// <summary>
+    /// Win-key based, so alt+tab, alt+f, alt+e, alt+d, alt+space, alt+enter and alt+f4 keep their native meaning in
+    /// every app. win+l is the OS lock screen and is never used.
+    /// </summary>
     public static List<KeybindConfig> Defaults()
+    {
+        var list = new List<KeybindConfig>();
+        for (var i = 1; i <= 9; i++) list.Add(new($"win+{i}", $"workspace {i}"));
+        for (var i = 1; i <= 9; i++) list.Add(new($"win+shift+{i}", $"move-to-workspace {i}"));
+        list.AddRange(new KeybindConfig[]
+        {
+            new("win+ctrl+right", "workspace-next"), new("win+ctrl+left", "workspace-prev"),
+            new("win+alt+left", "focus left"), new("win+alt+right", "focus right"),
+            new("win+alt+up", "focus up"), new("win+alt+down", "focus down"),
+            new("win+alt+shift+left", "snap left"), new("win+alt+shift+right", "snap right"),
+            new("win+alt+shift+up", "snap top"), new("win+alt+shift+down", "snap bottom"),
+            new("win+alt+c", "center"), new("win+alt+f", "maximize-toggle"),
+            new("win+space", "launcher"), new("win+enter", "terminal"), new("win+e", "explorer"),
+            new("win+alt+d", "views-toggle"), new("win+alt+r", "reload-config"),
+            new("win+alt+s", "sticky-toggle"),
+            new("ctrl+alt+shift+x", "emergency-restore"),
+        });
+        return list;
+    }
+
+    /// <summary>The alt-based defaults of earlier versions; <see cref="MinShell.Hotkeys.KeybindMigration"/> recognises them.</summary>
+    public static List<KeybindConfig> LegacyDefaults()
     {
         var list = new List<KeybindConfig>();
         for (var i = 1; i <= 9; i++)
@@ -151,9 +179,14 @@ public sealed class ConfigService : IDisposable
     private FileSystemWatcher? _watcher;
     private System.Threading.Timer? _debounce;
 
-    public string ConfigDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".minshell");
+    public ConfigService(string? configDirectory = null) =>
+        ConfigDirectory = configDirectory ?? ConfigPaths.DefaultDirectory;
+
+    public string ConfigDirectory { get; }
     public string ConfigPath => Path.Combine(ConfigDirectory, "config.json");
+    public string RulesPath => Path.Combine(ConfigDirectory, "rules.json");
+    /// <summary>User override folder for the dashboard pages.</summary>
+    public string WwwDirectory => Path.Combine(ConfigDirectory, "www");
 
     public ShellConfig Current { get; private set; } = new();
 
@@ -173,6 +206,16 @@ public sealed class ConfigService : IDisposable
             var json = File.ReadAllText(ConfigPath);
             var cfg = JsonSerializer.Deserialize<ShellConfig>(json, JsonOptions) ?? new ShellConfig();
             // An empty keybinds array is honoured; a missing one gets defaults via the initializer.
+            var migration = KeybindMigration.Migrate(cfg.Keybinds);
+            if (migration.Replaced)
+            {
+                cfg.Keybinds = migration.Keybinds;
+                RewriteKeybinds(json, cfg.Keybinds);
+            }
+            else
+                foreach (var keys in migration.Conflicts)
+                    Log.Warn("Config", $"keybind '{keys}' takes over a native Windows shortcut (alt+tab, alt+f, alt+e, alt+d, alt+space, alt+enter, alt+f4); " +
+                                       "apps lose it while the shell runs. Remove it from keybinds if that is not intended.");
             Current = cfg;
             Log.SetLevel(cfg.General.LogLevel);
             Log.Info("Config", $"Loaded {ConfigPath}: {cfg.Keybinds.Count} keybinds, {cfg.Workspaces.Count} workspaces, bar {(cfg.Bar.Enabled ? cfg.Bar.Position : "disabled")}");
@@ -182,6 +225,34 @@ public sealed class ConfigService : IDisposable
             Log.Error("Config", $"Failed to parse {ConfigPath}; keeping previous config", ex);
         }
         return Current;
+    }
+
+    /// <summary>
+    /// Writes the new default binds into the file, keeping every other property. Only the keybinds property is
+    /// replaced (rather than leaving the old list in place) so a later edit of the file cannot silently bring the
+    /// alt binds back. The reload our own write triggers sees a non-legacy list, so it cannot loop.
+    /// </summary>
+    private void RewriteKeybinds(string originalJson, List<KeybindConfig> keybinds)
+    {
+        try
+        {
+            var backup = ConfigPath + ".bak";
+            File.Copy(ConfigPath, backup, overwrite: true);
+            var root = JsonNode.Parse(originalJson, documentOptions: new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+            })?.AsObject() ?? new JsonObject();
+            foreach (var key in root.Select(kv => kv.Key).Where(k => string.Equals(k, "keybinds", StringComparison.OrdinalIgnoreCase)).ToList())
+                root.Remove(key);
+            root["keybinds"] = JsonNode.Parse(JsonSerializer.Serialize(keybinds, JsonOptions));
+            AtomicFile.WriteAllText(ConfigPath, root.ToJsonString(JsonOptions));
+            Log.Info("Config", $"Replaced the old default keybinds (alt+...) with the new Win-key defaults; backup at {backup}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Config", "Could not rewrite the keybinds in config.json; the new defaults apply for this run only", ex);
+        }
     }
 
     public void Watch()

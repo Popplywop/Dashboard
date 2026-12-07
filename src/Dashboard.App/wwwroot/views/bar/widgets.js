@@ -1,13 +1,13 @@
 // Built-in bar widgets. A widget is a factory (bar) => { el, update(state) }:
 //   el      the element placed in its zone
 //   update  called with the whole bar state whenever any part of it changes; keep it cheap and idempotent
-// Custom widgets: put %USERPROFILE%\.minshell\www\user\widgets\<id>.js exporting a default factory, then list <id>
+// Custom widgets: put %USERPROFILE%\.dashboard\www\user\widgets\<id>.js exporting a default factory, then list <id>
 // in bar.left / bar.center / bar.right in config.json. They get the same `bar` helper and state as these.
 
 import { el } from '../../shared/dom.js';
 
 /**
- * @typedef {{ number: number, name: string, active: boolean, windows: number }} Workspace
+ * @typedef {{ number: number, name: string, active: boolean, windows: number, attention: boolean }} Workspace
  * @typedef {{ key: string, tooltip: string, process: string, revision: number }} TrayIcon
  * @typedef {{
  *   clock: string, date: string, dateLong: string, cpu: number | null,
@@ -81,7 +81,7 @@ export const widgets = {
     return {
       el: root,
       update(state) {
-        const shown = state.workspaces.filter((w) => w.active || w.windows > 0 || !state.config.hideEmptyWorkspaces);
+        const shown = state.workspaces.filter((w) => w.active || w.attention || w.windows > 0 || !state.config.hideEmptyWorkspaces);
         const key = JSON.stringify(shown);
         if (key === last) return;
         last = key;
@@ -89,7 +89,8 @@ export const widgets = {
           const pill = el('div', 'workspace', w.name);
           if (w.active) pill.classList.add('workspace--active');
           if (w.windows > 0) pill.classList.add('workspace--occupied');
-          pill.title = `Workspace ${w.name} (${w.windows} window${w.windows === 1 ? '' : 's'})`;
+          if (w.attention) pill.classList.add('workspace--attention');
+          pill.title = `Workspace ${w.name} (${w.windows} window${w.windows === 1 ? '' : 's'})${w.attention ? ', needs attention' : ''}`;
           pill.addEventListener('click', () => bar.command(`workspace ${w.number}`));
           return pill;
         }));
