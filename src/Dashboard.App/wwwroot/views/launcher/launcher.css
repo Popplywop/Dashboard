@@ -1,0 +1,103 @@
+/* The launcher card. Variables come from /api/theme.css; override in %USERPROFILE%\.minshell\www\user\user.css.
+   The window sizes itself to this page's height (see launcher.js), so keep the layout content-sized. */
+
+:root {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  font-family: var(--shell-font);
+  color: var(--shell-fg);
+}
+
+.launcher {
+  padding: 12px;
+  background: var(--shell-launcher-bg);
+  border: 1px solid color-mix(in srgb, var(--shell-muted) 35%, transparent);
+  border-radius: 12px;
+}
+
+.launcher__input {
+  width: 100%;
+  padding: 6px 6px 8px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--shell-fg);
+  caret-color: var(--shell-accent);
+  font: inherit;
+  font-size: 20px;
+}
+
+.launcher__input::placeholder {
+  color: var(--shell-muted);
+  font-size: 16px;
+}
+
+.launcher__input::selection {
+  background: color-mix(in srgb, var(--shell-accent) 45%, transparent);
+}
+
+.launcher__results {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.launcher__results:empty {
+  display: none;
+}
+
+.result {
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+
+.result--selected {
+  background: color-mix(in srgb, var(--shell-accent) 25%, transparent);
+}
+
+.result__icon {
+  width: 20px;
+  height: 20px;
+}
+
+.result__glyph {
+  font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  font-size: 16px;
+  color: var(--shell-muted);
+}
+
+.result__text {
+  min-width: 0;
+}
+
+.result__name,
+.result__subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result__name {
+  font-size: 14px;
+}
+
+.result__subtitle {
+  font-size: 11px;
+  color: var(--shell-muted);
+}

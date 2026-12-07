@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Launcher</title>
+  <link rel="stylesheet" href="/api/theme.css" id="shell-theme">
+  <link rel="stylesheet" href="./launcher.css">
+  <link rel="stylesheet" href="/user/user.css">
+  <script type="module" src="./launcher.js"></script>
+</head>
+<body>
+  <main class="launcher" id="launcher">
+    <input id="query" class="launcher__input" type="text" autocomplete="off" spellcheck="false"
+           placeholder="Search apps and files   ·   > commands   ·   ! run" aria-label="Search">
+    <ul id="results" class="launcher__results" role="listbox" aria-label="Results"></ul>
+  </main>
+</body>
+</html>

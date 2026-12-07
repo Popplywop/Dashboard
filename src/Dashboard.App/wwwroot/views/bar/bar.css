@@ -1,0 +1,164 @@
+/* The status bar. Colors, font and sizes come from /api/theme.css (generated from config.json);
+   override anything in %USERPROFILE%\.minshell\www\user\user.css. The window itself is see-through,
+   so the corners and background you see are this stylesheet's. */
+
+:root {
+  color-scheme: dark;
+  --icon-font: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  --chip-radius: 6px;
+  --chip-gap: 6px;
+  --hover: color-mix(in srgb, var(--shell-fg) 10%, transparent);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+body {
+  font-family: var(--shell-font);
+  font-size: var(--shell-font-size);
+  color: var(--shell-fg);
+}
+
+.bar {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: stretch;
+  padding: 0 var(--shell-bar-padding);
+  background: var(--shell-bg);
+  border-radius: var(--shell-bar-radius);
+}
+
+.zone {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+
+.zone--center {
+  justify-content: center;
+}
+
+.zone--right {
+  justify-content: flex-end;
+}
+
+/* ---- building blocks ---- */
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: var(--chip-gap);
+  margin: 3px 0;
+  padding: 0 8px;
+  border-radius: var(--chip-radius);
+  white-space: nowrap;
+}
+
+.chip[hidden] {
+  display: none;
+}
+
+.chip--button:hover {
+  background: var(--hover);
+}
+
+.icon {
+  font-family: var(--icon-font);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.value {
+  min-width: 2.4em;
+  font-variant-numeric: tabular-nums;
+}
+
+.is-warning {
+  color: var(--shell-warning);
+}
+
+.is-muted {
+  color: var(--shell-muted);
+}
+
+/* ---- workspaces ---- */
+
+.workspaces {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.workspace {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  margin: 3px 0;
+  padding: 0 7px;
+  border-radius: var(--chip-radius);
+  color: var(--shell-muted);
+}
+
+.workspace--occupied {
+  color: var(--shell-fg);
+}
+
+.workspace:hover {
+  background: var(--hover);
+}
+
+.workspace--active,
+.workspace--active:hover {
+  background: var(--shell-accent);
+  color: var(--shell-on-accent);
+  font-weight: 600;
+}
+
+/* ---- window title ---- */
+
+.title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 6px;
+  opacity: 0.85;
+}
+
+.title__text {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- tray ---- */
+
+.tray {
+  display: flex;
+  align-items: stretch;
+}
+
+.tray__icon {
+  padding: 0 4px;
+}
+
+.tray__icon img {
+  width: 16px;
+  height: 16px;
+  display: block;
+}

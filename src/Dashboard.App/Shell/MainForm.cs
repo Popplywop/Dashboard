@@ -1,51 +1,57 @@
 using Dashboard.App.Web;
 using Dashboard.Core.Models;
 using Dashboard.Core.Services;
-using Dashboard.Core.Web;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
+using MinShell;
+using MinShell.Bar;
+using MinShell.Bar.Data;
+using MinShell.Core;
 
 namespace Dashboard.App.Shell;
 
 /// <summary>
-/// Never shown. Owns every ViewForm, the tray icon (show/hide views, exit), the shared WebView2
-/// environment, layout persistence, and forwarding service events to subscribed views.
+/// Never shown. Owns the shell (MinShell engine + bars + launcher), every dashboard ViewForm, the tray icon, the shared
+/// WebView2 environment, layout persistence, and forwarding service events to the pages that subscribed to them.
+/// Startup: shell core first (hotkeys and window management must work even if the web runtime fails), then the web
+/// runtime, then bars and views. Closing this form is how the app exits; it always shuts the shell down.
 /// </summary>
 public sealed class MainForm : Form
 {
     private const int DefaultWidth = 420;
     private const int DefaultHeight = 560;
+    private const int WM_ENDSESSION = 0x0016;
 
+    private readonly ShellHost _shell;
+    private readonly WebContext _web;
     private readonly ViewRegistry _registry;
     private readonly GitHubService _gitHub;
-    private readonly ApiRouter _router;
-    private readonly StaticFiles _files;
     private readonly ILogger<MainForm> _logger;
-    private readonly ILoggerFactory _loggerFactory;
     private readonly NativeMethods.Backdrop _backdrop;
+    private readonly bool _shellEnabled;
     private readonly List<ViewDefinition> _views;
     private readonly Dictionary<string, ViewForm> _forms = new(StringComparer.OrdinalIgnoreCase);
     private readonly NotifyIcon _tray;
-    private CoreWebView2Environment? _environment;
+    private ContextMenuStrip? _barMenu;
     private bool _started;
 
     public MainForm(
+        ShellHost shell,
+        WebContext web,
         ViewRegistry registry,
         GitHubService gitHub,
-        ApiRouter router,
-        StaticFiles files,
         IConfiguration configuration,
-        ILoggerFactory loggerFactory)
+        ILogger<MainForm> logger)
     {
+        _shell = shell;
+        _web = web;
         _registry = registry;
         _gitHub = gitHub;
-        _router = router;
-        _files = files;
-        _loggerFactory = loggerFactory;
-        _logger = loggerFactory.CreateLogger<MainForm>();
+        _logger = logger;
         _backdrop = Enum.TryParse<NativeMethods.Backdrop>(configuration["Shell:Backdrop"], true, out var b)
             ? b : NativeMethods.Backdrop.Mica;
+        _shellEnabled = configuration.GetValue("Shell:Enabled", true);
         _views = registry.Load();
 
         Text = "Dashboard";
@@ -61,6 +67,7 @@ public sealed class MainForm : Form
         _tray.DoubleClick += (_, _) => BringViewsToFront();
 
         _gitHub.PullRequestsUpdated += OnPullRequestsUpdated;
+        _shell.QuitRequested += Close;
     }
 
     // Stay hidden forever, but create the handle so BeginInvoke works and views can be owned.
@@ -79,26 +86,117 @@ public sealed class MainForm : Form
 
     private async void StartAsync()
     {
+        RegisterViewCommands();
+        _shell.Start(_shellEnabled, CreateLauncherWindow);
+        WireShellPushes();
+
         try
         {
-            // One environment (one user data folder, one browser process) shared by every view.
-            _environment = await CoreWebView2Environment.CreateAsync(
+            _web.Environment = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
                 userDataFolder: Path.Combine(ViewRegistry.DataFolder, "WebView2"));
+        }
+        catch (Exception ex)
+        {
+            // The shell keeps running (hotkeys, workspaces, IPC); only the pages are missing.
+            _logger.LogCritical(ex, "WebView2 runtime unavailable; bars, launcher and views are disabled");
+            MessageBox.Show($"The WebView2 runtime could not start, so the bar, launcher and views are unavailable:\n\n{ex.Message}",
+                "Dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
 
+        _shell.StartBars(CreateBarWindow);
+        try
+        {
             foreach (var view in _views.Where(v => v.Visible))
                 await ShowViewAsync(view);
         }
         catch (Exception ex)
         {
-            _logger.LogCritical(ex, "Startup failed");
-            MessageBox.Show($"Dashboard failed to start:\n\n{ex.Message}", "Dashboard",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
-            Close();
+            _logger.LogError(ex, "Showing views failed");
         }
     }
 
+    // ---- shell pages ---------------------------------------------------------------------------
+
+    private BarWindow CreateBarWindow(BarMonitor monitor, BarConfig config)
+        => new BarForm(monitor, config, _web, _shell.Tray, () => _barMenu ??= BuildBarMenu());
+
+    private LauncherForm? CreateLauncherWindow(MinShell.Launcher.LauncherService _)
+        => _web.Environment is null ? null : new LauncherForm(_web, _shell.Config.Current.Launcher.Backdrop);
+
+    /// <summary>Shell data -> pushes. Pages subscribe with on('bar.stats', ...) etc.</summary>
+    private void WireShellPushes()
+    {
+        _shell.ConfigChanged += _ => _web.Hub.Publish("theme.changed", null);
+        if (_shell.BarData is not { } data) return;
+        data.StatsChanged += stats => _web.Hub.Publish("bar.stats", stats);
+        data.WorkspacesChanged += list => _web.Hub.Publish("bar.workspaces", list);
+        data.TitleChanged += title => _web.Hub.Publish("bar.title", title);
+        data.TrayChanged += list => _web.Hub.Publish("bar.tray", list);
+    }
+
+    private ContextMenuStrip BuildBarMenu()
+    {
+        var menu = new ContextMenuStrip { Renderer = new DarkMenuRenderer() };
+        void Item(string text, string command)
+            => menu.Items.Add(text, null, (_, _) => _shell.Commands.Execute(command, "bar-menu"));
+        Item("Launcher", "launcher");
+        Item("Show/hide views", "views-toggle");
+        menu.Items.Add(new ToolStripSeparator());
+        Item("Open config", "open-config");
+        Item("Open config folder", "open-config-folder");
+        Item("Open log", "open-log");
+        Item("Reload config", "reload-config");
+        Item("Restore all windows", "emergency-restore");
+        menu.Items.Add(new ToolStripSeparator());
+        Item("Quit", "quit");
+        return menu;
+    }
+
     // ---- views ---------------------------------------------------------------------------------
+
+    private void RegisterViewCommands()
+    {
+        var c = _shell.Commands;
+        c.Register("view", "view <id> — show or hide a dashboard view", args =>
+        {
+            var view = _views.FirstOrDefault(v => args.Length > 0 && v.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase))
+                ?? throw new ArgumentException($"unknown view; known: {string.Join(", ", _views.Select(v => v.Id))}");
+            ToggleView(view);
+        });
+        c.Register("views-show", "show every dashboard view", _ => ShowAllViews());
+        c.Register("views-hide", "hide every dashboard view", _ => HideAllViews());
+        c.Register("views-toggle", "hide the dashboard views if any is visible, else show them all", _ =>
+        {
+            if (_forms.Values.Any(f => f.Visible)) HideAllViews(); else ShowAllViews();
+        });
+    }
+
+    private async void ToggleView(ViewDefinition view)
+    {
+        if (view.Visible && _forms.ContainsKey(view.Id))
+            HideView(view);
+        else
+        {
+            await ShowViewAsync(view);
+            SaveLayout();
+        }
+    }
+
+    private async void ShowAllViews()
+    {
+        foreach (var view in _views)
+            await ShowViewAsync(view);
+        BringViewsToFront();
+        SaveLayout();
+    }
+
+    private void HideAllViews()
+    {
+        foreach (var view in _views)
+            HideView(view);
+    }
 
     private async Task ShowViewAsync(ViewDefinition view)
     {
@@ -109,16 +207,13 @@ public sealed class MainForm : Form
             existing.Activate();
             return;
         }
-        if (_environment is null)
+        if (_web.Environment is null)
             return;
 
         var form = new ViewForm(
             view,
             InitialBounds(view),
-            _environment,
-            _router,
-            _files,
-            _loggerFactory.CreateLogger($"View.{view.Id}"),
+            _web,
             _backdrop,
             self => _forms.Values.Where(f => f != self && f.Visible).Select(f => f.Bounds))
         {
@@ -175,22 +270,10 @@ public sealed class MainForm : Form
         _registry.Save(_views);
     }
 
-    // ---- push: service events -> subscribed views (UI thread only) ----------------------------
+    // ---- push: service events -> subscribed pages ----------------------------------------------
 
     private void OnPullRequestsUpdated(object? sender, IReadOnlyList<PullRequest> prs)
-        => Broadcast("prs.updated", prs);
-
-    private void Broadcast(string topic, object? data)
-    {
-        if (IsDisposed || !IsHandleCreated)
-            return;
-        BeginInvoke(() =>
-        {
-            foreach (var form in _forms.Values)
-                if (form.Visible && form.IsSubscribed(topic))
-                    form.Push(topic, data);
-        });
-    }
+        => _web.Hub.Publish("prs.updated", prs);
 
     // ---- tray ----------------------------------------------------------------------------------
 
@@ -201,18 +284,12 @@ public sealed class MainForm : Form
         foreach (var view in _views)
         {
             var item = new ToolStripMenuItem(view.Title) { Tag = view };
-            item.Click += async (_, _) =>
-            {
-                if (view.Visible && _forms.ContainsKey(view.Id))
-                    HideView(view);
-                else
-                {
-                    await ShowViewAsync(view);
-                    SaveLayout();
-                }
-            };
+            item.Click += (_, _) => ToggleView(view);
             menu.Items.Add(item);
         }
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Open config", null, (_, _) => _shell.Commands.Execute("open-config", "tray"));
+        menu.Items.Add("Restore all windows", null, (_, _) => _shell.Commands.Execute("emergency-restore", "tray"));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => Close());
 
@@ -226,6 +303,15 @@ public sealed class MainForm : Form
         return menu;
     }
 
+    // ---- shutdown ------------------------------------------------------------------------------
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_ENDSESSION && m.WParam != IntPtr.Zero)
+            _shell.OnSessionEnding("WM_ENDSESSION");
+        base.WndProc(ref m);
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         SaveLayout();
@@ -235,8 +321,12 @@ public sealed class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _gitHub.PullRequestsUpdated -= OnPullRequestsUpdated;
+        _shell.QuitRequested -= Close;
+        // Restores hidden windows, the Windows taskbar and the work area before anything else goes away.
+        _shell.Shutdown();
         _tray.Visible = false;
         _tray.Dispose();
+        _barMenu?.Dispose();
         base.OnFormClosed(e);
     }
 }

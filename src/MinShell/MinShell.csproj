@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The shell engine (workspaces, hotkeys, window management, bar placement, tray host, IPC).
+       No WebView2 here: the HTML bar and launcher pages are hosted by Dashboard.App. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>MinShell</RootNamespace>
+    <AssemblyName>MinShell</AssemblyName>
+    <Version>0.2.0</Version>
+    <!-- Noise for P/Invoke-heavy code; WFO1000 = designer serialization, there is no designer here -->
+    <NoWarn>$(NoWarn);CA1416;SYSLIB1054;WFO1000</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dashboard.App" />
+    <InternalsVisibleTo Include="MinShell.Tests" />
+  </ItemGroup>
+
+</Project>

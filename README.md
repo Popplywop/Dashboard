@@ -1,30 +1,302 @@
 # Dashboard
 
-A Windows desktop multitool: one process with many borderless WebView2 views, managed from the tray.
+A Windows desktop multitool and minimal shell in one WinForms process (.NET 11):
+
+- **MinShell, the shell engine**: status bar, its own virtual workspaces, floating-window keyboard snapping, global
+  keybinds, a launcher, and support for replacing either the whole shell (`explorer.exe`) or just the taskbar.
+- **Dashboard views**: borderless, snapping WebView2 windows (pull requests, ...).
+- **Every piece of UI is HTML.** The bar, the launcher and the views are pages served in-process from `wwwroot`. You can
+  restyle or replace any of them from a folder in your profile (see [Customizing](#customizing)).
 
 ```
 dotnet build
 dotnet test
-dotnet run --project src/Dashboard.App
+dotnet run --project src/Dashboard.App                            # shell + views
+dotnet run --project src/Dashboard.App -- --Shell:Enabled=false   # views only (no bar, hotkeys, workspaces)
 ```
 
-- **Tray icon**: shows or hides views and exits the app. Double-click it to bring the views to the front.
-- **Views**: drag one by its header and resize it from its edges. When you let go, it snaps to nearby views or the screen edge with a 10px gap. Layout is saved to `%LOCALAPPDATA%\Dashboard\views.json`.
+Everything is a text command (`workspace 3`, `snap left`, `view prs`). Keybinds, bar clicks, the launcher, pages and the
+command-line client all go through the same command registry. Shell and dashboard write to one log file.
+
+## Layout
+
+| Project | What it is |
+| --- | --- |
+| `src/MinShell` | The shell engine (was the MinShell WPF app). No WebView2: window tracking, workspaces, hotkeys, window commands, bar placement (`BarWindow`, `BarManager`: AppBar / work area, fullscreen hiding), bar data sampling (`BarDataService`), launcher index and search, tray host, desktop window, IPC, config, log. Composition root: `ShellHost`. |
+| `src/Dashboard.App` | The WinForms app: `Program` (generic host + client modes), `MainForm` (startup, views, tray icon), `PageHost` (one WebView2 page: fake same-origin server, navigation lockdown, messages), `PushHub` (pushes to subscribed pages), `BarForm` / `LauncherForm` / `ViewForm` (the three kinds of page window), `wwwroot` (all pages). |
+| `src/Dashboard.Core` | UI-free dashboard logic (API router, GitHub service, snapping math). |
+| `tests/*` | xUnit tests for Core and the shell engine's pure parts. |
+
+Startup order: shell core first (config, recovery, tracker, workspaces, tray host, taskbar hiding, launcher, hotkeys, IPC), so
+keybinds and window management work even if WebView2 fails. Then the WebView2 environment, then bars, then views.
+Closing the hidden `MainForm` (tray > Exit, bar menu > Quit, `quit`) always restores hidden windows, the taskbar and the
+work area.
+
+The shell's state and config stay where MinShell kept them, so an existing setup carries over: config in
+`%USERPROFILE%\.minshell\config.json`, logs and recovery files in `%LOCALAPPDATA%\MinShell\`. The IPC pipe and the
+single-instance mutex also keep their names, so the old `MinShell.exe` and this app cannot run at the same time.
+
+## Customizing
+
+Pages are served from two folders. A file in the first one wins:
+
+1. `%USERPROFILE%\.minshell\www\`: yours (create it; `open-config-folder` opens its parent)
+2. the app's `wwwroot\` (in Debug builds, the source folder, so F5 in a page picks up edits)
+
+So you can:
+
+- **Restyle**: put CSS in `www\user\user.css`. Every page loads it last. The generated `/api/theme.css` defines
+  `--shell-bg`, `--shell-fg`, `--shell-accent`, `--shell-muted`, `--shell-warning`, `--shell-font`, `--shell-font-size`,
+  `--shell-bar-height`, `--shell-bar-padding` and `--shell-bar-radius` from the `bar` section of config.json, and is
+  reloaded when you save config.json.
+- **Add a bar widget**: create `www\user\widgets\<id>.js` with a default export `(bar) => ({ el, update(state) })`
+  (see `wwwroot/views/bar/widgets.js` for the built-ins and the state shape), then add `<id>` to `bar.left`,
+  `bar.center` or `bar.right`. `bar.command("workspace 2")` runs any command.
+- **Replace a page**: e.g. `www\views\bar\index.html`, `www\views\launcher\launcher.css`.
+- **Script anything**: pages can `POST /api/commands` with `{ "command": "..." }` and `GET /api/commands` for the list.
+
+Pages run with a strict CSP (`default-src 'self'`): no inline scripts or styles, no remote resources.
+
+## Dashboard views
+
+- **Tray icon** (hidden with the taskbar in taskbar-replacement mode; use the bar instead): shows or hides views and exits.
+- **Views**: drag one by its header and resize it from its edges. When you let go, it snaps to nearby views or the screen
+  edge with a 10px gap. Layout is saved to `%LOCALAPPDATA%\Dashboard\views.json`. Toggle all with `views-toggle`
+  (`alt+d`) or the bar's `views` widget, one with `view <id>`. Views are never hidden by workspaces.
 - **Fake data**: `GitHub:UseFakeData` in `src/Dashboard.App/appsettings.json` is `true`. Set it to `false` to run
   `gh pr list` for real (set `GitHub:Repo` to `owner/name`, or `GitHub:WorkingDirectory` to a clone).
-- **Debug**: wwwroot is served from the source folder, so press F5 in a view to pick up HTML, JS and CSS edits. DevTools: F12 / context menu.
+- **Adding a view**: add `{ "id": "logs", "title": "Logs", "visible": true }` to `src/Dashboard.App/views.json`, create
+  `wwwroot/views/logs/index.html` and `logs.js`, and map its API routes in `src/Dashboard.App/Web/Endpoints.cs`.
+- Push subscriptions come from the page: `on(topic, fn)` posts `subscribe` to the host, and `PushHub` sends a topic only
+  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces`, `bar.title`, `bar.tray`, `theme.changed`.
 
-## Layout notes
+## Build and publish
 
-- `ApiRouter` lives in `Dashboard.Core/Web` rather than `Dashboard.App/Web`. It has no UI dependencies, so the
-  routing tests run in `Dashboard.Core.Tests` without referencing WinForms.
-- Window snapping math is in `Dashboard.Core/Layout/Snapper.cs` (pure and unit-tested). `ViewForm` applies it on `ResizeEnd`,
-  which fires at the end of both moves and resizes.
-- Push subscriptions come from the page: `on(topic, fn)` posts `subscribe` to the host, and `MainForm` sends a
-  topic only to views that subscribed to it.
+```powershell
+dotnet build
+pwsh -File scripts\publish.ps1     # -> publish\Dashboard.App.exe (framework-dependent, win-x64)
+```
 
-## Adding a view
+Needs the .NET 11 SDK and the WebView2 runtime (part of Windows 11).
 
-1. Add `{ "id": "logs", "title": "Logs", "visible": true }` to `src/Dashboard.App/views.json`.
-2. Create `wwwroot/views/logs/index.html` and `logs.js`.
-3. Map its API routes in `src/Dashboard.App/Web/Endpoints.cs`.
+## Running
+
+### Taskbar-replacement mode (explorer keeps running)
+
+Just start `Dashboard.App.exe`. It detects `explorer.exe`, then:
+
+- hides the Windows taskbar (auto-hide first so the work area is released, then `SW_HIDE`; a watchdog re-hides it, and
+  re-applies everything if explorer restarts) when `general.hideWindowsTaskbar` is `true`;
+- registers each bar as an AppBar so maximized windows stop below/above it;
+- does **not** host the tray (explorer owns the notification area), so the `tray` widget stays empty.
+
+Quit with the bar's right-click menu, `Dashboard.App.exe --cmd quit`, or the `quit` command. On exit the taskbar, its
+auto-hide state and every hidden window are restored.
+
+Explorer is detected by its taskbar window (`Shell_TrayWnd`). In a session where explorer runs without one (for example a
+disconnected remote session), the app assumes it **is** the shell: it shows its own desktop window, hosts the tray, and
+runs your startup apps once for that logon session.
+
+### Shell mode (instead of explorer.exe)
+
+Installing sets the per-user value `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell` (the machine-wide
+shell is untouched). It takes effect at the **next sign-in**.
+
+```powershell
+pwsh -File scripts\install-shell.ps1 -ExePath C:\path\to\publish\Dashboard.App.exe   # asks you to type YES
+# sign out, sign back in
+```
+
+The previous value is backed up to `%LOCALAPPDATA%\MinShell\shell-backup.json`. When explorer is not running the app
+provides a desktop window with your wallpaper, runs your startup apps once per session, hosts the notification area,
+and sets the monitor work areas itself. Quitting in shell mode leaves you with no shell until you start one (see below).
+
+### HOW TO RECOVER (read this before installing as shell)
+
+1. **Ctrl+Shift+Esc** (Task Manager) -> *Run new task* -> `explorer.exe` -> OK. You have a normal desktop again.
+2. If windows are missing or the taskbar/work area looks wrong:
+   `Dashboard.App.exe --restore` (re-shows windows hidden by workspaces, restores the taskbar auto-hide state and the
+   work area from the state files, then exits; safe to run any time).
+3. To stop it from starting at sign-in: `pwsh -File scripts\uninstall-shell.ps1` (restores the backed-up `Shell` value
+   or removes it), then sign out and back in.
+4. Inside the shell the emergency hotkey is `Ctrl+Alt+Shift+X` (`emergency-restore`: shows every hidden window and the
+   taskbar). Crash policy in shell mode: the app relaunches itself, but after 3 crashes in 5 minutes it stops and
+   starts Task Manager and `explorer.exe` instead.
+
+If you are locked out completely: sign in, Ctrl+Shift+Esc, step 1; or use another admin account / Safe Mode and run the
+uninstall script (it only edits the per-user `HKCU` value).
+
+## Configuration
+
+File: `%USERPROFILE%\.minshell\config.json` (JSON, comments and trailing commas allowed; property names are
+case-insensitive camelCase). Written with defaults on first run and **hot reloaded** when saved (also
+`reload-config`). A parse error keeps the previous config and logs an error. Changing only non-bar settings
+(keybinds, workspaces, launcher...) does not rebuild the bars.
+
+Dashboard settings (`Shell:Enabled`, `Shell:Backdrop` for views, `GitHub:*`) are in `appsettings.json` or on the command line (`--Shell:Enabled=false`).
+
+### `general`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `logLevel` | `"Debug"` | `Debug`, `Info`, `Warn`, `Error` |
+| `hideWindowsTaskbar` | `true` | Explorer mode: hide the Windows taskbar while MinShell runs |
+| `startupCommands` | `[]` | Commands run once at startup, e.g. `"exec C:\\tools\\foo.exe"` |
+| `fileManager` | `"explorer.exe"` | Used by the `explorer` command |
+| `terminal` | `"wt.exe"` | Used by the `terminal` command |
+
+### `bar`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | Show bars at all |
+| `position` | `"top"` | `top` or `bottom` |
+| `height` | `30` | Bar height in DIPs (scaled per monitor DPI) |
+| `margin` | `0` | Outer margin around the bar (DIPs); > 0 gives a floating look |
+| `cornerRadius` | `0` | Bar corner radius |
+| `padding` | `8` | Horizontal inner padding |
+| `fontFamily` | `"Segoe UI Variable Text, Segoe UI"` | Text font |
+| `fontSize` | `12` | Text size |
+| `backdrop` | `"none"` | Window material behind the bar page: `none` (see-through), `acrylic`, `mica` (Windows 11 only draws these for the active window, and the bar never activates) |
+| `background` | `"#E6101216"` | Bar background (`#AARRGGBB`, `#RRGGBB` or any CSS color) |
+| `foreground` | `"#E4E4E7"` | Text color |
+| `accent` | `"#7AA2F7"` | Active workspace / caret color |
+| `muted` | `"#71717A"` | Dim text color |
+| `warning` | `"#F7768E"` | High CPU/memory, low battery |
+| `monitors` | `"all"` | `all` or `primary` |
+| `left` | `["launcher","workspaces","window-title"]` | Widgets, left zone |
+| `center` | `["clock"]` | Widgets, centered zone |
+| `right` | `["tray","cpu","memory","network","volume","battery","date"]` | Widgets, right zone |
+| `clockFormat` | `"HH:mm"` | .NET date/time format of the `clock` widget |
+| `dateFormat` | `"ddd d MMM"` | Format of the `date` widget |
+| `hideEmptyWorkspaces` | `false` | Hide workspaces without windows (except the active one) |
+
+Known widget ids: `launcher`, `views`, `workspaces`, `window-title`, `clock`, `date`, `cpu`, `memory`, `network`, `volume`,
+`battery`, `tray`. Any other id loads `user/widgets/<id>.js` from the user web folder (see Customizing); if there is
+none it is skipped with a console warning.
+
+### `workspaces`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `count` | `9` | Number of workspaces (1 to 20) |
+| `names` | `[]` | Display names, index 0 = workspace 1; missing entries use the number |
+| `ignoreProcesses` | `["MinShell"]` | Process names (without `.exe`) never managed or hidden |
+| `assignRules` | `{}` | Process name -> workspace number (1-based) applied when a window first appears |
+
+### `snap`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `gap` | `8` | Pixels between snapped windows and screen edges |
+| `centerWidth` | `0.6` | `center` width as fraction of the work area |
+| `centerHeight` | `0.7` | `center` height as fraction of the work area |
+
+### `launcher`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `maxResults` | `8` | Rows shown |
+| `extraFolders` | `[]` | Extra folders indexed for shortcuts, in addition to the Start Menu folders |
+| `indexUserFiles` | `true` | Also index Desktop, Documents and Downloads (depth 3, 20000 entries max) |
+| `backdrop` | `"acrylic"` | Window material behind the launcher page: `acrylic`, `mica`, `none` |
+
+### `keybinds`
+
+A list of `{ "keys": "alt+1", "command": "workspace 1" }`. Modifiers: `ctrl`, `alt`, `shift`, `win`. Exact modifier
+match; the last duplicate wins; invalid entries are skipped with a warning. Setting `"keybinds": []` disables all binds.
+
+Default keybinds:
+
+| Keys | Command | Keys | Command |
+| --- | --- | --- | --- |
+| `alt+1` .. `alt+9` | `workspace 1..9` | `alt+shift+1` .. `9` | `move-to-workspace 1..9` |
+| `alt+h` / `alt+l` | `focus left` / `focus right` | `alt+k` / `alt+j` | `focus up` / `focus down` |
+| `alt+shift+h` / `l` | `snap left` / `snap right` | `alt+shift+k` / `j` | `snap top` / `snap bottom` |
+| `alt+f` | `maximize-toggle` | `alt+c` | `center` |
+| `alt+m` | `minimize` | `alt+shift+q` | `close` |
+| `alt+tab` | `workspace-next` | `alt+shift+tab` | `workspace-prev` |
+| `alt+space` | `launcher` | `alt+enter` | `terminal` |
+| `alt+e` | `explorer` | `alt+shift+r` | `reload-config` |
+| `alt+d` | `views-toggle` | `ctrl+alt+shift+x` | `emergency-restore` |
+
+`alt+d` is new; a config.json written by an older version keeps its own keybind list, so add it there yourself.
+
+## Commands
+
+`Dashboard.App.exe --cmd list-commands` prints the live list. Window commands act on the focused managed window.
+
+| Command | Description |
+| --- | --- |
+| `workspace <N>` | Switch to workspace N (1-based) |
+| `workspace-next`, `workspace-prev` | Next/previous workspace (wraps) |
+| `move-to-workspace <N> [follow]` | Send the focused window to workspace N, optionally following it |
+| `focus left\|right\|up\|down` | Focus the nearest window in that direction |
+| `snap left\|right\|top\|bottom\|top-left\|top-right\|bottom-left\|bottom-right` | Snap the focused window (repeat left/right cycles 1/2, 1/3, 2/3) |
+| `maximize-toggle` | Maximize or restore |
+| `center` | Center at `snap.centerWidth` x `snap.centerHeight` |
+| `minimize`, `close` | Minimize / `WM_CLOSE` |
+| `move-to-monitor next\|prev` | Move the focused window to another monitor |
+| `list-windows` | Log every managed window (workspace, process, rect) |
+| `exec <program> [args...]` | Start a process |
+| `terminal`, `explorer [path]` | Open the configured terminal / file manager |
+| `launcher`, `launcher-show`, `launcher-hide` | Toggle / show / hide the launcher |
+| `reload-config`, `open-config`, `open-log` | Reload, or open config / today's log in the default editor |
+| `emergency-restore` | Show every hidden window and the Windows taskbar |
+| `volume up\|down\|mute\|set <0-100>` | Master volume of the default output device |
+| `view <id>`, `views-show`, `views-hide`, `views-toggle` | Show / hide dashboard views |
+| `open-config-folder` | Open `%USERPROFILE%\.minshell` (config and the `www` override folder) |
+| `quit` | Exit (restores windows, taskbar, work area) |
+
+## IPC
+
+```powershell
+Dashboard.App.exe --cmd "workspace 2"
+Dashboard.App.exe --cmd "list-commands"
+Dashboard.App.exe --cmd quit
+```
+
+One UTF-8 line in, response out over the named pipe `MinShell.Cmd.<username>` (current user only). The reply is `ok`
+or `error: ...`; details of what happened are in the log. Exit code is 1 when no instance is running.
+
+## Logs
+
+Folder: `%LOCALAPPDATA%\MinShell\logs\minshell-yyyyMMdd.log` (the last 7 days are kept; `open-log` opens today's).
+
+```
+2026-11-15 12:00:00.123 [INF] [Workspaces] (T1) Workspace 1 -> 2 (command): showed 0, hid 3/3, show phase 0 ms, total 15 ms
+```
+
+Fields: timestamp, level (`DBG` `INF` `WRN` `ERR`), area tag (`App`, `Bar`, `BarData`, `Tray`, `Workspaces`, `Tracker`,
+`Hotkeys`, `Launcher`, `Taskbar`, `Desktop`, `Startup`, `Shell`, `Commands`, `Ipc`, `Config`, `WindowCmd`, `Crash`, and the
+dashboard's logger categories such as `MainForm` or `GitHubService`), managed thread id,
+message. Exceptions follow on indented lines. Debug carries high-frequency detail, Info lifecycle and actions. Win32
+failures include `GetLastWin32Error`. Raw keystrokes and launcher search text are never logged, only matched keybinds.
+The client processes (`--cmd`, `--restore`) append to the same file, so their lines can interleave with the main
+instance's. There is no size cap beyond the 7-day retention; lower `general.logLevel` if the Debug level is too chatty.
+
+State files in `%LOCALAPPDATA%\MinShell\` (all removed on orderly exit; leftovers mean a crash and are used by
+`--restore` / the next start): `hidden-windows.json`, `taskbar-state.json`, `workarea-state.json`. Also
+`startup-session.json` (once-per-logon marker) and `crash-count.json` (crash-loop guard).
+
+## Known limitations
+
+- Shell mode, the desktop window, the tray host and multi-monitor behaviour have only been exercised in code review and
+  single-monitor test runs, not as a real sign-in shell. The merged app was smoke-tested in a disconnected session
+  (bar, launcher and views rendered; IPC and quit worked); hotkeys and AppBar mode were not exercised there.
+- The `tray` widget only works in shell mode; in explorer mode explorer owns the notification area. Balloon
+  notifications are not displayed. The AppBar/icon-position replies of the tray host are minimal.
+- The desktop window shows the wallpaper and a small menu; there are no desktop icons and "show desktop" does not work.
+- Workspaces hide windows with `SW_HIDE`; windows of elevated (admin) processes cannot be hidden from a normal MinShell and
+  stay visible on every workspace (logged as a warning). Apps that re-show themselves pull you to their workspace.
+- Store apps/UWP are not in the launcher index (only `.lnk`, `.url`, `.appref-ms` shortcuts and files).
+- The `media` widget is not implemented. Right-clicking anywhere on the bar except a tray icon opens the bar menu. A
+  changed `bar` section recreates the bars (brief flicker); other settings apply in place, and the launcher
+  re-reads `/api/theme.css` without reloading.
+- Each bar and the launcher is a WebView2 page, so memory use is higher than the old WPF MinShell (all pages share one
+  browser process). The bar window refuses activation (`WS_EX_NOACTIVATE`, `MA_NOACTIVATE`), but whether WebView2 ever
+  takes focus when the bar is clicked has not been verified interactively yet.
+- `Alt` is injected to win the foreground lock on some focus changes, which can briefly show Alt key tips in some apps.
+- `quit` in shell mode leaves no shell running; start `explorer.exe` from Task Manager if you want one.
+- The low-level keyboard hook is reinstalled every 30 s as protection against Windows silently dropping hooks.
+- A different `Winlogon\Shell` policy (machine-wide, Group Policy) may override the per-user value.

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bar</title>
+  <!-- Order matters: generated config variables, the bar's styles, then the user's overrides. -->
+  <link rel="stylesheet" href="/api/theme.css" id="shell-theme">
+  <link rel="stylesheet" href="./bar.css">
+  <link rel="stylesheet" href="/user/user.css">
+  <script type="module" src="./bar.js"></script>
+</head>
+<body>
+  <div class="bar" id="bar">
+    <div class="zone zone--left" data-zone="left"></div>
+    <div class="zone zone--center" data-zone="center"></div>
+    <div class="zone zone--right" data-zone="right"></div>
+  </div>
+</body>
+</html>

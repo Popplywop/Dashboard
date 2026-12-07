@@ -15,7 +15,8 @@ public sealed class ApiRouter
 
     /// <summary>
     /// Registers a handler. <paramref name="pattern"/> is relative to /api/, e.g. "prs" or "logs/{id}".
-    /// A handler returning null produces 204 No Content.
+    /// A handler returning null produces 204 No Content; returning an <see cref="ApiResponse"/> sends it as is
+    /// (e.g. <see cref="ApiResponse.Bytes"/> for images or CSS); anything else is serialized as JSON.
     /// </summary>
     public ApiRouter Map(string method, string pattern, Func<ApiRequest, Task<object?>> handler)
     {
@@ -45,7 +46,12 @@ public sealed class ApiRouter
             try
             {
                 var result = await route.Handler(request);
-                return result is null ? ApiResponse.NoContent() : ApiResponse.Json(200, result);
+                return result switch
+                {
+                    null => ApiResponse.NoContent(),
+                    ApiResponse raw => raw,
+                    _ => ApiResponse.Json(200, result),
+                };
             }
             catch (ApiException ex)
             {
@@ -87,6 +93,21 @@ public sealed record ApiRequest(
     Stream? Body,
     CancellationToken CancellationToken)
 {
+    /// <summary>A query-string value (decoded), or null when absent.</summary>
+    public string? Query(string name)
+    {
+        var query = Uri.GetComponents(UriComponents.Query, UriFormat.UriEscaped);
+        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            var key = Uri.UnescapeDataString((eq < 0 ? pair : pair[..eq]).Replace('+', ' '));
+            if (!string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
+                continue;
+            return eq < 0 ? "" : Uri.UnescapeDataString(pair[(eq + 1)..].Replace('+', ' '));
+        }
+        return null;
+    }
+
     /// <summary>Deserializes the request body, or throws 400 if it is missing or invalid.</summary>
     public async Task<T> ReadJsonAsync<T>()
     {
@@ -118,6 +139,9 @@ public sealed record ApiResponse(int StatusCode, string ReasonPhrase, byte[]? Bo
         => new(status, Reason(status), JsonSerializer.SerializeToUtf8Bytes(value, value.GetType(), ApiRouter.JsonOptions), "application/json; charset=utf-8");
 
     public static ApiResponse Error(int status, string message) => Json(status, new { error = message });
+
+    /// <summary>A 200 response with a raw body, e.g. a PNG or generated CSS.</summary>
+    public static ApiResponse Bytes(byte[] body, string contentType) => new(200, "OK", body, contentType);
 
     private static string Reason(int status) => status switch
     {

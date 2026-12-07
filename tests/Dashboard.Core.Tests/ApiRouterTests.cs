@@ -34,6 +34,38 @@ public class ApiRouterTests
         Assert.Null(response.Body);
     }
 
+    [Fact]
+    public async Task RawResponse_IsPassedThrough()
+    {
+        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47 };
+        var router = new ApiRouter().Map("GET", "icon", _ => Task.FromResult<object?>(ApiResponse.Bytes(png, "image/png")));
+
+        var response = await router.HandleAsync("GET", Url("/api/icon"), null);
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Equal("image/png", response.ContentType);
+        Assert.Equal(png, response.Body);
+    }
+
+    [Fact]
+    public async Task Query_DecodesValues_AndIsCaseInsensitive()
+    {
+        string? q = null, path = null, missing = "unset";
+        var router = new ApiRouter().Map("GET", "search", req =>
+        {
+            q = req.Query("Q");
+            path = req.Query("path");
+            missing = req.Query("nope");
+            return Task.FromResult<object?>(null);
+        });
+
+        await router.HandleAsync("GET", Url("/api/search?q=hello+world&path=C%3A%5Ca%20b.txt"), null);
+
+        Assert.Equal("hello world", q);
+        Assert.Equal(@"C:\a b.txt", path);
+        Assert.Null(missing);
+    }
+
     [Theory]
     [InlineData("/api/nope")]
     [InlineData("/api/prs/extra")]
