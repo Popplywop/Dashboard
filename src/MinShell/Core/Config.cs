@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace MinShell.Core;
 
 // ---------------------------------------------------------------------------
-// Config schema. File: %USERPROFILE%\.minshell\config.json (JSON with comments).
+// Config schema. File: %USERPROFILE%\.dashboard\config.json (JSON with comments).
 // Written with defaults on first run; hot-reloaded on save.
 // ---------------------------------------------------------------------------
 
@@ -151,9 +151,14 @@ public sealed class ConfigService : IDisposable
     private FileSystemWatcher? _watcher;
     private System.Threading.Timer? _debounce;
 
-    public string ConfigDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".minshell");
+    public ConfigService(string? configDirectory = null) =>
+        ConfigDirectory = configDirectory ?? ConfigPaths.DefaultDirectory;
+
+    public string ConfigDirectory { get; }
     public string ConfigPath => Path.Combine(ConfigDirectory, "config.json");
+    public string RulesPath => Path.Combine(ConfigDirectory, "rules.json");
+    /// <summary>User override folder for the dashboard pages.</summary>
+    public string WwwDirectory => Path.Combine(ConfigDirectory, "www");
 
     public ShellConfig Current { get; private set; } = new();
 

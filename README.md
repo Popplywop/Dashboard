@@ -32,15 +32,17 @@ keybinds and window management work even if WebView2 fails. Then the WebView2 en
 Closing the hidden `MainForm` (tray > Exit, bar menu > Quit, `quit`) always restores hidden windows, the taskbar and the
 work area.
 
-The shell's state and config stay where MinShell kept them, so an existing setup carries over: config in
-`%USERPROFILE%\.minshell\config.json`, logs and recovery files in `%LOCALAPPDATA%\MinShell\`. The IPC pipe and the
-single-instance mutex also keep their names, so the old `MinShell.exe` and this app cannot run at the same time.
+Config lives in `%USERPROFILE%\.dashboard\` (`config.json`, the `www` override folder). On the first start, if
+`.dashboard` does not exist and the old `%USERPROFILE%\.minshell` does, its contents are copied over once (and logged);
+`.minshell` is left untouched, so delete it yourself once you are happy. Logs and recovery files stay in
+`%LOCALAPPDATA%\MinShell\`. The IPC pipe and the single-instance mutex also keep their names, so the old
+`MinShell.exe` and this app cannot run at the same time.
 
 ## Customizing
 
 Pages are served from two folders. A file in the first one wins:
 
-1. `%USERPROFILE%\.minshell\www\`: yours (create it; `open-config-folder` opens its parent)
+1. `%USERPROFILE%\.dashboard\www\`: yours (create it; `open-config-folder` opens its parent)
 2. the app's `wwwroot\` (in Debug builds, the source folder, so F5 in a page picks up edits)
 
 So you can:
@@ -128,7 +130,7 @@ uninstall script (it only edits the per-user `HKCU` value).
 
 ## Configuration
 
-File: `%USERPROFILE%\.minshell\config.json` (JSON, comments and trailing commas allowed; property names are
+File: `%USERPROFILE%\.dashboard\config.json` (JSON, comments and trailing commas allowed; property names are
 case-insensitive camelCase). Written with defaults on first run and **hot reloaded** when saved (also
 `reload-config`). A parse error keeps the previous config and logs an error. Changing only non-bar settings
 (keybinds, workspaces, launcher...) does not rebuild the bars.
@@ -245,7 +247,7 @@ Default keybinds:
 | `emergency-restore` | Show every hidden window and the Windows taskbar |
 | `volume up\|down\|mute\|set <0-100>` | Master volume of the default output device |
 | `view <id>`, `views-show`, `views-hide`, `views-toggle` | Show / hide dashboard views |
-| `open-config-folder` | Open `%USERPROFILE%\.minshell` (config and the `www` override folder) |
+| `open-config-folder` | Open `%USERPROFILE%\.dashboard` (config and the `www` override folder) |
 | `quit` | Exit (restores windows, taskbar, work area) |
 
 ## IPC

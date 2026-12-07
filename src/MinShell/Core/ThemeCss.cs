@@ -14,7 +14,7 @@ public static class ThemeCss
         var bar = config.Bar;
         var bg = Color(bar.Background, "rgb(16 18 22 / 0.902)");
         var sb = new StringBuilder();
-        sb.AppendLine("/* Generated from config.json (bar section). Override in %USERPROFILE%\\.minshell\\www\\user\\user.css. */");
+        sb.AppendLine("/* Generated from config.json (bar section). Override in %USERPROFILE%\\.dashboard\\www\\user\\user.css. */");
         sb.AppendLine(":root {");
         Var(sb, "--shell-bg", bg);
         Var(sb, "--shell-launcher-bg", Color(bar.Background, "rgb(16 18 22 / 0.902)", minAlpha: 0xD8));

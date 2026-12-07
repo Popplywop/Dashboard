@@ -1,5 +1,5 @@
 /* The status bar. Colors, font and sizes come from /api/theme.css (generated from config.json);
-   override anything in %USERPROFILE%\.minshell\www\user\user.css. The window itself is see-through,
+   override anything in %USERPROFILE%\.dashboard\www\user\user.css. The window itself is see-through,
    so the corners and background you see are this stylesheet's. */
 
 :root {

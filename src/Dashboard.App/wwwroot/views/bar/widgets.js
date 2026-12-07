@@ -1,7 +1,7 @@
 // Built-in bar widgets. A widget is a factory (bar) => { el, update(state) }:
 //   el      the element placed in its zone
 //   update  called with the whole bar state whenever any part of it changes; keep it cheap and idempotent
-// Custom widgets: put %USERPROFILE%\.minshell\www\user\widgets\<id>.js exporting a default factory, then list <id>
+// Custom widgets: put %USERPROFILE%\.dashboard\www\user\widgets\<id>.js exporting a default factory, then list <id>
 // in bar.left / bar.center / bar.right in config.json. They get the same `bar` helper and state as these.
 
 import { el } from '../../shared/dom.js';

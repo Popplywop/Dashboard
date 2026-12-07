@@ -38,6 +38,10 @@ static class Program
             return 2;
         shell.HookCrashHandlers();
 
+        // After the single-instance check so two starting instances cannot race on the copy, and before anything
+        // reads the config folder (ConfigService.Load, StaticFiles).
+        ConfigPaths.MigrateLegacy(ConfigPaths.LegacyDirectory, ConfigPaths.DefaultDirectory);
+
         // The shell's UI thread is this one; hooks and windows are created here and events marshal back to it.
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         UiThread.Initialize();
