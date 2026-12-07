@@ -84,6 +84,25 @@ internal static class WindowGeometry
         Math.Abs(a.Left - b.Left) <= tol && Math.Abs(a.Top - b.Top) <= tol &&
         Math.Abs(a.Right - b.Right) <= tol && Math.Abs(a.Bottom - b.Bottom) <= tol;
 
+    /// <summary>
+    /// Maps a frame to the same relative position and size inside another work area. Clamped so the result fits
+    /// the target (shrunk if larger, then shifted in): a window never lands partly off-screen after a move.
+    /// </summary>
+    public static RECT MapRelative(RECT frame, RECT fromWork, RECT toWork)
+    {
+        double fx = (frame.Left - fromWork.Left) / (double)Math.Max(1, fromWork.Width);
+        double fy = (frame.Top - fromWork.Top) / (double)Math.Max(1, fromWork.Height);
+        double fw = frame.Width / (double)Math.Max(1, fromWork.Width);
+        double fh = frame.Height / (double)Math.Max(1, fromWork.Height);
+        var w = Math.Min((int)Math.Round(fw * toWork.Width), toWork.Width);
+        var h = Math.Min((int)Math.Round(fh * toWork.Height), toWork.Height);
+        var x = toWork.Left + (int)Math.Round(fx * toWork.Width);
+        var y = toWork.Top + (int)Math.Round(fy * toWork.Height);
+        x = Math.Clamp(x, toWork.Left, toWork.Right - w);
+        y = Math.Clamp(y, toWork.Top, toWork.Bottom - h);
+        return new RECT(x, y, x + w, y + h);
+    }
+
     public static int ScaleGap(int gap, uint dpi) => (int)Math.Round(gap * dpi / 96.0);
 
     /// <summary>

@@ -228,15 +228,9 @@ public static class WindowCommands
         if (wasMax || Native.IsIconic(hwnd)) Native.ShowWindow(hwnd, Native.SW_RESTORE);
         var f = WindowGeometry.GetFrame(hwnd);
 
-        // Keep relative position and size within the work area.
-        double fx = (f.Left - src.Work.Left) / (double)src.Work.Width, fy = (f.Top - src.Work.Top) / (double)src.Work.Height;
-        double fw = f.Width / (double)src.Work.Width, fh = f.Height / (double)src.Work.Height;
-        var x = dst.Work.Left + (int)Math.Round(fx * dst.Work.Width);
-        var y = dst.Work.Top + (int)Math.Round(fy * dst.Work.Height);
-        var w = (int)Math.Round(fw * dst.Work.Width);
-        var h = (int)Math.Round(fh * dst.Work.Height);
-        Log.Info(Area, $"move-to-monitor {which}: {Native.Describe(hwnd)} {src.Work} (dpi {src.Dpi}) -> {dst.Work} (dpi {dst.Dpi}), frame {f} -> ({x},{y} {w}x{h}), wasMaximized={wasMax}");
-        WindowGeometry.ApplyFrame(hwnd, new RECT(x, y, x + w, y + h));
+        var target = WindowGeometry.MapRelative(f, src.Work, dst.Work);
+        Log.Info(Area, $"move-to-monitor {which}: {Native.Describe(hwnd)} {src.Work} (dpi {src.Dpi}) -> {dst.Work} (dpi {dst.Dpi}), frame {f} -> {target}, wasMaximized={wasMax}");
+        WindowGeometry.ApplyFrame(hwnd, target);
         if (wasMax) Native.ShowWindow(hwnd, Native.SW_MAXIMIZE);
     }
 }
