@@ -4,6 +4,7 @@ using System.Text.Json;
 using MinShell.Core;
 using MinShell.Interop;
 using MinShell.Rules;
+using MinShell.Shell;
 using MinShell.WindowManagement;
 
 namespace MinShell.Workspaces;
@@ -208,13 +209,12 @@ public sealed class WorkspaceManager : IWorkspaceManager
         foreach (var w in toHide) if (HideWindowNow(w, $"switching away to workspace {index + 1}")) hidden++;
         Persist();
 
-        var target = focusHwnd != IntPtr.Zero ? focusHwnd : PickFocus(index);
-        if (target != IntPtr.Zero)
+        if (focusHwnd != IntPtr.Zero)
         {
-            Log.Debug(Area, $"Focusing {Native.Describe(target)}");
-            Native.ForceForeground(target);
+            Log.Debug(Area, $"Focusing {Native.Describe(focusHwnd)}");
+            Native.ForceForeground(focusHwnd);
         }
-        else Log.Debug(Area, $"No window to focus on workspace {index + 1}");
+        else FocusActiveOrDesktop();
 
         Log.Info(Area, $"Workspace {prev + 1} -> {index + 1} ({why}): showed {toShow.Count}, hid {hidden}/{toHide.Count}, " +
                        $"show phase {showMs} ms, total {sw.ElapsedMilliseconds} ms");
@@ -250,11 +250,25 @@ public sealed class WorkspaceManager : IWorkspaceManager
         // The moved window may have been focused: hand focus to something still visible here.
         if (_lastFocus.TryGetValue(from, out var lf) && lf == hwnd) _lastFocus.Remove(from);
         if (index != _active && !sticky && Native.GetForegroundWindow() is var fg && (fg == hwnd || fg == IntPtr.Zero || !Native.IsWindowVisible(fg)))
-        {
-            var next = PickFocus(_active);
-            if (next != IntPtr.Zero) Native.ForceForeground(next);
-        }
+            FocusActiveOrDesktop();
         RaiseChanged();
+    }
+
+    /// <summary>
+    /// Focuses the active workspace's best window, or the desktop when it has none. Doing nothing instead would leave
+    /// focus on the window we just hid, and keystrokes would go to a window the user cannot see.
+    /// </summary>
+    private void FocusActiveOrDesktop()
+    {
+        var target = PickFocus(_active);
+        if (target == IntPtr.Zero)
+        {
+            target = ShellEnvironment.DesktopFocusTarget();
+            Log.Debug(Area, $"No window to focus on workspace {_active + 1}; focusing the desktop");
+        }
+        if (target == IntPtr.Zero) return;
+        Log.Debug(Area, $"Focusing {Native.Describe(target)}");
+        Native.ForceForeground(target);
     }
 
     /// <summary>Remembered last-focused window of the workspace, else the top-most visible one in z-order.</summary>
@@ -461,10 +475,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         Persist();
         // An app that shows itself usually activates itself too: do not leave focus on a window that is gone again.
         if (Native.GetForegroundWindow() is var fg && (fg == hwnd || fg == IntPtr.Zero || !Native.IsWindowVisible(fg)))
-        {
-            var next = PickFocus(_active);
-            if (next != IntPtr.Zero) Native.ForceForeground(next);
-        }
+            FocusActiveOrDesktop();
     });
 
     private bool ReshowedTooOften(IntPtr hwnd)

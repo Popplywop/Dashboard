@@ -227,6 +227,9 @@ when you visit the workspace (or the window closes or is moved). A window that s
 workspace; an app that keeps doing it (more than 3 times within 2 seconds) is left visible, and the next workspace switch
 hides it again. A window that shows itself within a second after Dashboard hid it is also put back, without a badge.
 
+Focus: after a switch or a move, focus goes to the workspace's last focused window, else its top-most one. When the
+workspace has no window, focus goes to the desktop, so keystrokes never go to a window that was just hidden.
+
 ### `snap`
 
 | Option | Default | Meaning |

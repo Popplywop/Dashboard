@@ -77,6 +77,13 @@ public static class ShellEnvironment
         Log.Debug("Shell", "Command registry attached to ShellEnvironment");
     }
 
+    /// <summary>
+    /// Where focus goes when the active workspace has no window to take it: our own desktop window in shell mode,
+    /// otherwise explorer's desktop (the shell window). Zero when there is neither.
+    /// </summary>
+    public static IntPtr DesktopFocusTarget()
+        => _desktop is { IsHandleCreated: true, IsDisposed: false } d ? d.Handle : Native.GetShellWindow();
+
     /// <summary>Called only when explorer is not the running shell.</summary>
     public static void InitializeAsShell(ConfigService config)
     {
