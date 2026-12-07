@@ -64,7 +64,7 @@ Pages run with a strict CSP (`default-src 'self'`): no inline scripts or styles,
 - **Tray icon** (hidden with the taskbar in taskbar-replacement mode; use the bar instead): shows or hides views and exits.
 - **Views**: drag one by its header and resize it from its edges. When you let go, it snaps to nearby views or the screen
   edge with a 10px gap. Layout is saved to `%LOCALAPPDATA%\Dashboard\views.json`. Toggle all with `views-toggle`
-  (`alt+d`) or the bar's `views` widget, one with `view <id>`. Views are never hidden by workspaces.
+  (`win+alt+d`) or the bar's `views` widget, one with `view <id>`. Views are never hidden by workspaces.
 - **Fake data**: `GitHub:UseFakeData` in `src/Dashboard.App/appsettings.json` is `true`. Set it to `false` to run
   `gh pr list` for real (set `GitHub:Repo` to `owner/name`, or `GitHub:WorkingDirectory` to a clone).
 - **Adding a view**: add `{ "id": "logs", "title": "Logs", "visible": true }` to `src/Dashboard.App/views.json`, create
@@ -205,24 +205,36 @@ none it is skipped with a console warning.
 
 ### `keybinds`
 
-A list of `{ "keys": "alt+1", "command": "workspace 1" }`. Modifiers: `ctrl`, `alt`, `shift`, `win`. Exact modifier
+A list of `{ "keys": "win+1", "command": "workspace 1" }`. Modifiers: `ctrl`, `alt`, `shift`, `win`. Exact modifier
 match; the last duplicate wins; invalid entries are skipped with a warning. Setting `"keybinds": []` disables all binds.
+`win+l` (any modifiers) is the OS lock screen and can never be bound.
 
-Default keybinds:
+Default keybinds (Win-based, so `alt+tab`, `alt+f`, `alt+e`, `alt+d`, `alt+space`, `alt+enter` and `alt+f4` keep their
+native meaning in every app):
 
-| Keys | Command | Keys | Command |
-| --- | --- | --- | --- |
-| `alt+1` .. `alt+9` | `workspace 1..9` | `alt+shift+1` .. `9` | `move-to-workspace 1..9` |
-| `alt+h` / `alt+l` | `focus left` / `focus right` | `alt+k` / `alt+j` | `focus up` / `focus down` |
-| `alt+shift+h` / `l` | `snap left` / `snap right` | `alt+shift+k` / `j` | `snap top` / `snap bottom` |
-| `alt+f` | `maximize-toggle` | `alt+c` | `center` |
-| `alt+m` | `minimize` | `alt+shift+q` | `close` |
-| `alt+tab` | `workspace-next` | `alt+shift+tab` | `workspace-prev` |
-| `alt+space` | `launcher` | `alt+enter` | `terminal` |
-| `alt+e` | `explorer` | `alt+shift+r` | `reload-config` |
-| `alt+d` | `views-toggle` | `ctrl+alt+shift+x` | `emergency-restore` |
+| Keys | Command |
+| --- | --- |
+| `win+1` .. `win+9` | `workspace 1..9` |
+| `win+shift+1` .. `9` | `move-to-workspace 1..9` |
+| `win+ctrl+right` / `win+ctrl+left` | `workspace-next` / `workspace-prev` |
+| `win+alt+left/right/up/down` | `focus left/right/up/down` |
+| `win+alt+shift+left/right/up/down` | `snap left/right/top/bottom` |
+| `win+alt+c` | `center` |
+| `win+alt+f` | `maximize-toggle` |
+| `win+space` | `launcher` |
+| `win+enter` | `terminal` |
+| `win+e` | `explorer` |
+| `win+alt+d` | `views-toggle` |
+| `win+alt+r` | `reload-config` |
+| `win+alt+s` | `sticky-toggle` |
+| `ctrl+alt+shift+x` | `emergency-restore` |
 
-`alt+d` is new; a config.json written by an older version keeps its own keybind list, so add it there yourself.
+There are no default binds for `minimize` and `close`: the native `win+down` and `alt+f4` cover them.
+
+An old default keybind list (the alt-based one of earlier versions) is replaced automatically by the new defaults when
+the config is loaded; only the `keybinds` property of config.json is rewritten and the original file is kept as
+`config.json.bak`. A customised list is kept as it is, and each bind that takes over `alt+tab`, `alt+f`, `alt+e`,
+`alt+d`, `alt+space`, `alt+enter` or `alt+f4` is logged as a warning.
 
 ## Commands
 
@@ -298,6 +310,9 @@ State files in `%LOCALAPPDATA%\MinShell\` (all removed on orderly exit; leftover
 - Each bar and the launcher is a WebView2 page, so memory use is higher than the old WPF MinShell (all pages share one
   browser process). The bar window refuses activation (`WS_EX_NOACTIVATE`, `MA_NOACTIVATE`), but whether WebView2 ever
   takes focus when the bar is clicked has not been verified interactively yet.
+- The default binds take over Windows shortcuts that Dashboard swallows while it runs: `win+space` (input language switch),
+  `win+e`, `win+ctrl+left/right` (Windows virtual desktops), `win+alt+d` (date flyout) and `win+alt+r` (Game Bar
+  recording). Remove or change those entries in `keybinds` if you need them.
 - `Alt` is injected to win the foreground lock on some focus changes, which can briefly show Alt key tips in some apps.
 - `quit` in shell mode leaves no shell running; start `explorer.exe` from Task Manager if you want one.
 - The low-level keyboard hook is reinstalled every 30 s as protection against Windows silently dropping hooks.

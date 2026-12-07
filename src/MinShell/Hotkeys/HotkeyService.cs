@@ -41,7 +41,7 @@ public sealed class HotkeyService : IHotkeyService
     private volatile Dictionary<int, Bind> _binds = new();
     private int _down;
     private readonly bool[] _swallowed = new bool[256];
-    private bool _winUsed, _altUsed, _started;
+    private bool _winUsed, _winMasked, _altUsed, _started;
     private long _maxTicks;      // slowest callback since last health check
     private long _callbacks, _matches; // written on the hook thread, read on the UI thread (Interlocked)
 
@@ -60,6 +60,11 @@ public sealed class HotkeyService : IHotkeyService
             if (!KeyParser.TryParse(kb.Keys, out var mods, out var vk, out var err))
             {
                 Log.Warn(Area, $"Invalid bind '{kb.Keys}' -> '{kb.Command}': {err}; skipped");
+                continue;
+            }
+            if (KeyParser.IsReserved(mods, vk))
+            {
+                Log.Warn(Area, $"Bind '{kb.Keys}' -> '{kb.Command}': win+l is the OS lock screen and cannot be bound; skipped");
                 continue;
             }
             if (string.IsNullOrWhiteSpace(kb.Command))
@@ -215,7 +220,11 @@ public sealed class HotkeyService : IHotkeyService
                 _down &= ~bit;
                 // Releasing Win/Alt after a swallowed combo would open Start / activate a menu bar:
                 // inject a dummy key first so the OS sees "another key was pressed in between".
-                if ((bit & WinMask) != 0 && _winUsed && (_down & WinMask) == 0) { _winUsed = false; InjectDummy(); }
+                if ((bit & WinMask) != 0 && (_down & WinMask) == 0)
+                {
+                    if (_winUsed && !_winMasked) InjectDummy();
+                    _winUsed = false; _winMasked = false;
+                }
                 if ((bit & AltMask) != 0 && _altUsed && (_down & AltMask) == 0) { _altUsed = false; InjectDummy(); }
             }
             return false;
@@ -228,7 +237,15 @@ public sealed class HotkeyService : IHotkeyService
             if (_binds.TryGetValue(((int)mods << 8) | vk, out var bind))
             {
                 _swallowed[vk] = true;
-                if ((mods & KeyMods.Win) != 0) _winUsed = true;
+                if ((mods & KeyMods.Win) != 0)
+                {
+                    // Inject the masking key now, while Win is still held: Start opens only when Win goes up with
+                    // nothing else typed in between, and doing it here does not depend on key-up ordering
+                    // (e.g. the bound key released after Win). Once per Win press is enough, so the release
+                    // path only injects when no swallowed combo has masked this press yet.
+                    if (!_winMasked) { _winMasked = true; InjectDummy(); }
+                    _winUsed = true;
+                }
                 if ((mods & KeyMods.Alt) != 0) _altUsed = true;
                 Interlocked.Increment(ref _matches);
                 UiThread.Post(bind.Run);
@@ -260,7 +277,7 @@ public sealed class HotkeyService : IHotkeyService
         Sync(0x10, ShiftMask, LShift);
         var winAsync = (Native.Hk.GetAsyncKeyState(0x5B) & 0x8000) != 0 || (Native.Hk.GetAsyncKeyState(0x5C) & 0x8000) != 0;
         if (winAsync) { if ((_down & WinMask) == 0) _down |= LWin; }
-        else _down &= ~WinMask;
+        else { _down &= ~WinMask; _winMasked = false; } // a missed Win key-up must not suppress the next press's masking
 
         var m = KeyMods.None;
         if ((_down & CtrlMask) != 0) m |= KeyMods.Ctrl;
