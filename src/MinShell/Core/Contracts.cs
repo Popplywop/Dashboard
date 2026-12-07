@@ -27,7 +27,7 @@ public interface IWindowTracker
     void Stop();
 }
 
-public sealed record WorkspaceInfo(int Index, string Name, bool IsActive, int WindowCount);
+public sealed record WorkspaceInfo(int Index, string Name, bool IsActive, int WindowCount, bool Attention);
 
 /// <summary>Own virtual desktops: windows not on the active workspace are hidden. (Workspaces/WorkspaceManager.cs)</summary>
 public interface IWorkspaceManager

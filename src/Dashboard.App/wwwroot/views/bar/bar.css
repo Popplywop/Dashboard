@@ -118,6 +118,11 @@ body {
   color: var(--shell-fg);
 }
 
+.workspace--attention {
+  /* An underline rather than a fill, so it still reads on the active (accent) pill. */
+  box-shadow: inset 0 -2px 0 var(--shell-warning);
+}
+
 .workspace:hover {
   background: var(--hover);
 }

@@ -70,7 +70,7 @@ Pages run with a strict CSP (`default-src 'self'`): no inline scripts or styles,
 - **Adding a view**: add `{ "id": "logs", "title": "Logs", "visible": true }` to `src/Dashboard.App/views.json`, create
   `wwwroot/views/logs/index.html` and `logs.js`, and map its API routes in `src/Dashboard.App/Web/Endpoints.cs`.
 - Push subscriptions come from the page: `on(topic, fn)` posts `subscribe` to the host, and `PushHub` sends a topic only
-  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces`, `bar.title`, `bar.tray`, `theme.changed`.
+  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces` (each workspace carries `attention`), `bar.title`, `bar.tray`, `theme.changed`.
 
 ## Build and publish
 
@@ -185,6 +185,12 @@ none it is skipped with a console warning.
 | `names` | `[]` | Display names, index 0 = workspace 1; missing entries use the number |
 | `ignoreProcesses` | `["MinShell"]` | Process names (without `.exe`) never managed or hidden |
 | `assignRules` | `{}` | Process name -> workspace number (1-based) applied when a window first appears. [Window rules](#window-rules) in `rules.json` are checked first; this is the fallback |
+
+Attention: when a window on another workspace flashes its taskbar button, or shows itself or takes the foreground, Dashboard
+does not switch to it. The `workspaces` widget puts a warning-colored underline on that workspace instead. The badge clears
+when you visit the workspace (or the window closes or is moved). A window that showed itself is put back out of sight on its own
+workspace; an app that keeps doing it (more than 3 times within 2 seconds) is left visible, and the next workspace switch
+hides it again.
 
 ### `snap`
 
@@ -347,9 +353,10 @@ State files in `%LOCALAPPDATA%\MinShell\` (all removed on orderly exit; leftover
 - The `tray` widget only works in shell mode; in explorer mode explorer owns the notification area. Balloon
   notifications are not displayed. The AppBar/icon-position replies of the tray host are minimal.
 - The desktop window shows the wallpaper and a small menu; there are no desktop icons and "show desktop" does not work.
+- An attention badge does not clear when an app stops flashing: Windows sends the same notification for title changes, so it stays until you visit the workspace.
 - Native alt+tab shows only the current workspace's windows plus sticky ones, because the others are hidden.
 - Workspaces hide windows with `SW_HIDE`; windows of elevated (admin) processes cannot be hidden from a normal MinShell and
-  stay visible on every workspace (logged as a warning). Apps that re-show themselves pull you to their workspace.
+  stay visible on every workspace (logged as a warning).
 - Store apps/UWP are not in the launcher index (only `.lnk`, `.url`, `.appref-ms` shortcuts and files).
 - The `media` widget is not implemented. Right-clicking anywhere on the bar except a tray icon opens the bar menu. A
   changed `bar` section recreates the bars (brief flicker); other settings apply in place, and the launcher

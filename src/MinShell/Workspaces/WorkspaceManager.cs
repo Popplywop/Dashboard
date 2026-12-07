@@ -21,6 +21,8 @@ public sealed class WorkspaceManager : IWorkspaceManager
     private const string Area = "Workspaces";
     private const int MaxWorkspaces = 20;
     private const long OwnActionWindowMs = 1000;
+    private const long ReshowWindowMs = 2000;
+    private const int MaxReshows = 3;
 
     private static readonly string HiddenFilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MinShell", "hidden-windows.json");
@@ -35,7 +37,9 @@ public sealed class WorkspaceManager : IWorkspaceManager
     private readonly Dictionary<IntPtr, int> _assign = new();
     private readonly Dictionary<int, IntPtr> _lastFocus = new();
     private readonly Dictionary<IntPtr, long> _ownActionTick = new();      // hwnd -> tick of our last hide/show
-    private readonly Dictionary<IntPtr, long> _externalSwitchTick = new(); // loop guard for self-showing windows
+    private readonly AttentionState _attention = new();
+    private readonly Dictionary<IntPtr, Queue<long>> _reshowTicks = new(); // loop guard for windows that keep showing themselves
+    private ShellHookWindow? _shellHook;
     private int _active;
     private bool _started;
     private string _lastPersisted = "";
@@ -104,6 +108,14 @@ public sealed class WorkspaceManager : IWorkspaceManager
         _tracker.TitleChanged += OnTitleChanged;
         _config.Changed += OnConfigChanged;
 
+        Guarded("start shell hook", () =>
+        {
+            _shellHook = new ShellHookWindow();
+            _shellHook.Flash += HandleFlash;
+            _shellHook.Redraw += HandleRedraw;
+            _shellHook.Start();
+        });
+
         foreach (var h in _tracker.ManagedWindows) Guarded("assign initial window", () => Assign(h, "initial"));
         Persist();
         Log.Info(Area, $"Started: {Count} workspaces, active #{_active + 1}, {_assign.Count} windows assigned");
@@ -120,6 +132,8 @@ public sealed class WorkspaceManager : IWorkspaceManager
         _tracker.ShownExternally -= OnShownExternally;
         _tracker.TitleChanged -= OnTitleChanged;
         _config.Changed -= OnConfigChanged;
+        Guarded("stop shell hook", () => _shellHook?.Stop());
+        _shellHook = null;
         Log.Info(Area, "Stopped");
     }
 
@@ -132,7 +146,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         for (var i = 0; i < Count; i++)
         {
             var name = i < names.Count && !string.IsNullOrWhiteSpace(names[i]) ? names[i] : (i + 1).ToString();
-            list.Add(new WorkspaceInfo(i, name, i == _active, _assign.Count(kv => kv.Value == i)));
+            list.Add(new WorkspaceInfo(i, name, i == _active, _assign.Count(kv => kv.Value == i), _attention.IsFlagged(i)));
         }
         return list;
     }
@@ -152,6 +166,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         if (sticky)
         {
             _sticky.Add(hwnd);
+            _attention.OnMadeSticky(hwnd); // visible everywhere now, nothing left to call attention to
             if (_tracker.IsHiddenByUs(hwnd)) ShowWindowNow(hwnd, "became sticky");
         }
         else
@@ -174,6 +189,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         var sw = Stopwatch.StartNew();
         var prev = _active;
         _active = index;
+        _attention.OnVisited(index);
 
         var windows = _tracker.ManagedWindows;
         var toShow = new List<IntPtr>();
@@ -221,6 +237,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         if (index < 0 || index >= Count) { Log.Warn(Area, $"MoveWindowTo({index}) ignored: out of range"); return; }
         if (!_assign.TryGetValue(hwnd, out var from)) { Log.Warn(Area, $"MoveWindowTo: window not managed: 0x{hwnd.ToInt64():X}"); return; }
         _assign[hwnd] = index;
+        _attention.OnMoved(hwnd);
         Log.Info(Area, $"Move {Native.Describe(hwnd)} workspace {from + 1} -> {index + 1}{(follow ? " (following)" : "")}");
 
         if (follow) { SwitchInternal(index, hwnd, "move-to-workspace follow"); return; }
@@ -366,6 +383,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
 
     private void OnTitleChanged(IntPtr hwnd) => Guarded("title changed", () =>
     {
+        _attention.OnTitleChanged(hwnd); // keeps the badge; the policy lives in AttentionState
         if (!_pending.TryGetValue(hwnd, out var added)) return;
         if (!TitleGrace.ShouldReevaluate(added, Environment.TickCount64)) { _pending.Remove(hwnd); return; }
         var o = Resolve(hwnd);
@@ -382,8 +400,9 @@ public sealed class WorkspaceManager : IWorkspaceManager
         _assign.Remove(hwnd);
         _sticky.Remove(hwnd);
         _pending.Remove(hwnd);
+        _attention.OnRemoved(hwnd);
         _ownActionTick.Remove(hwnd);
-        _externalSwitchTick.Remove(hwnd);
+        _reshowTicks.Remove(hwnd);
         foreach (var k in _lastFocus.Where(kv => kv.Value == hwnd).Select(kv => kv.Key).ToList()) _lastFocus.Remove(k);
         Persist(); // the tracker already dropped it from the hidden set
         RaiseChanged();
@@ -393,8 +412,14 @@ public sealed class WorkspaceManager : IWorkspaceManager
     {
         if (hwnd == IntPtr.Zero || !_assign.TryGetValue(hwnd, out var ws)) return;
         if (_sticky.Contains(hwnd)) return; // on every workspace: nothing to switch to, and it is no workspace's remembered focus
+        if (ws != _active)
+        {
+            // A window of another workspace got the foreground by itself (e.g. one we could not hide). Do not pull
+            // the user over there; badge the workspace instead.
+            if (!RecentlyOwn(hwnd) && _attention.OnForegroundAttempt(hwnd, ws, _active, false)) AttentionChanged(hwnd, ws, "took the foreground");
+            return;
+        }
         _lastFocus[ws] = hwnd;
-        if (ws != _active && !RecentlyOwn(hwnd)) SwitchForExternalActivation(hwnd, ws, "became foreground");
     });
 
     private void OnShownExternally(IntPtr hwnd) => Guarded("window shown itself", () =>
@@ -403,22 +428,51 @@ public sealed class WorkspaceManager : IWorkspaceManager
         if (RecentlyOwn(hwnd)) { Log.Debug(Area, $"Ignoring show event within {OwnActionWindowMs} ms of our own action: 0x{hwnd.ToInt64():X}"); return; }
         _tracker.SetHiddenByUs(hwnd, false); // it is visible now, whoever did it
         if (ws == _active || _sticky.Contains(hwnd)) { Persist(); return; }
-        SwitchForExternalActivation(hwnd, ws, "showed itself");
-    });
 
-    private void SwitchForExternalActivation(IntPtr hwnd, int ws, string what)
-    {
-        var now = Environment.TickCount64;
-        if (_externalSwitchTick.TryGetValue(hwnd, out var t) && now - t < 1000)
+        if (_attention.OnShownItself(hwnd, ws, _active, false)) AttentionChanged(hwnd, ws, "showed itself");
+        if (ReshowedTooOften(hwnd))
         {
-            Log.Warn(Area, $"Loop guard: suppressing repeated switch for {Native.Describe(hwnd)}");
+            // Fighting an app that re-shows itself in a loop would burn CPU and flicker; the next switch hides it.
+            Log.Warn(Area, $"Window keeps showing itself, leaving it visible: {Native.Describe(hwnd)}");
+            Persist();
             return;
         }
-        _externalSwitchTick[hwnd] = now;
-        _tracker.SetHiddenByUs(hwnd, false);
-        Log.Info(Area, $"Window on workspace {ws + 1} {what} while workspace {_active + 1} is active: {Native.Describe(hwnd)}");
-        SwitchInternal(ws, hwnd, $"window {what}");
+        HideWindowNow(hwnd, $"showed itself while workspace {ws + 1} is not active");
+        Persist();
+        // An app that shows itself usually activates itself too: do not leave focus on a window that is gone again.
+        if (Native.GetForegroundWindow() is var fg && (fg == hwnd || fg == IntPtr.Zero || !Native.IsWindowVisible(fg)))
+        {
+            var next = PickFocus(_active);
+            if (next != IntPtr.Zero) Native.ForceForeground(next);
+        }
+    });
+
+    private bool ReshowedTooOften(IntPtr hwnd)
+    {
+        var now = Environment.TickCount64;
+        if (!_reshowTicks.TryGetValue(hwnd, out var q)) _reshowTicks[hwnd] = q = new Queue<long>();
+        while (q.Count > 0 && now - q.Peek() > ReshowWindowMs) q.Dequeue();
+        q.Enqueue(now);
+        return q.Count > MaxReshows;
     }
+
+    private void AttentionChanged(IntPtr hwnd, int ws, string what)
+    {
+        Log.Info(Area, $"Attention on workspace {ws + 1}: {Native.Describe(hwnd)} {what} while workspace {_active + 1} is active");
+        RaiseChanged();
+    }
+
+    private void HandleFlash(IntPtr hwnd) => Guarded("window flash", () =>
+    {
+        if (!_assign.TryGetValue(hwnd, out var ws)) return;
+        if (_attention.OnFlash(hwnd, ws, _active, _sticky.Contains(hwnd))) AttentionChanged(hwnd, ws, "is flashing");
+    });
+
+    /// <summary>Routed through the policy on purpose: it decides that a redraw (also sent for title changes) never clears a badge.</summary>
+    private void HandleRedraw(IntPtr hwnd) => Guarded("window redraw", () =>
+    {
+        if (_attention.OnRedraw(hwnd)) RaiseChanged();
+    });
 
     private void OnConfigChanged(ShellConfig _) =>
         UiThread.Post(() => Guarded("apply config", () =>
@@ -429,6 +483,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
                 Log.Info(Area, $"Config shrank workspaces to {Count}: moving {Native.Describe(k)} to {Count}");
                 _assign[k] = max;
             }
+            _attention.OnWorkspaceCountChanged(Count);
             if (_active > max) SwitchInternal(max, IntPtr.Zero, "workspace count reduced");
             else RaiseChanged(); // names / count may have changed
             Log.Info(Area, $"Config applied: {Count} workspaces");
@@ -450,6 +505,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
             // Everything is visible now, so make the bookkeeping match: all windows live on the active workspace.
             foreach (var k in _assign.Keys.ToList()) _assign[k] = _active;
             _sticky.Clear();
+            _attention.OnRestoreAll();
             Persist();
             RaiseChanged();
         }
