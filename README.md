@@ -71,7 +71,10 @@ Pages run with a strict CSP (`default-src 'self'`): no inline scripts or styles,
 - **Adding a view**: add `{ "id": "logs", "title": "Logs", "visible": true }` to `src/Dashboard.App/views.json`, create
   `wwwroot/views/logs/index.html` and `logs.js`, and map its API routes in `src/Dashboard.App/Web/Endpoints.cs`.
 - Push subscriptions come from the page: `on(topic, fn)` posts `subscribe` to the host, and `PushHub` sends a topic only
-  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces` (each workspace carries `attention`), `bar.title`, `bar.tray`, `theme.changed`, `rules.changed` (rules.json was reloaded or saved).
+  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces` (each workspace carries `attention`), `bar.title`, `bar.tray`, `theme.changed`, `rules.changed` (rules.json was reloaded or saved), `apps.changed` (config.json was reloaded; the apps view refetches).
+- **Apps view** (`view apps`, hidden by default): a grid of the programs listed in the [`apps`](#apps) section of
+  config.json, most launched first. Type to filter, Enter starts the first match, a click starts any tile. A shield marks
+  programs that start elevated. The refresh button rescans the folders.
 
 ## End-to-end tests
 
@@ -255,6 +258,36 @@ workspace has no window, focus goes to the desktop, so keystrokes never go to a 
 | `extraFolders` | `[]` | Extra folders indexed for shortcuts, in addition to the Start Menu folders |
 | `indexUserFiles` | `true` | Also index Desktop, Documents and Downloads (depth 3, 20000 entries max) |
 | `backdrop` | `"acrylic"` | Window material behind the launcher page: `acrylic`, `mica`, `none` |
+
+### `apps`
+
+Programs shown in the apps view. Paths may use environment variables (`%USERPROFILE%`). Missing files and folders are
+skipped and logged. The view only starts what this section lists.
+
+```jsonc
+"apps": {
+  "items": [
+    { "path": "C:\\tools\\procexp64.exe", "name": "Process Explorer", "admin": true },
+    { "path": "%LOCALAPPDATA%\\Programs\\foo\\foo.exe", "args": "--profile work" }
+  ],
+  "folders": [
+    { "path": "C:\\tools" },
+    { "path": "D:\\games", "recursive": true }
+  ]
+}
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `items[].path` | | The program |
+| `items[].name` | file name | Label under the icon |
+| `items[].args` | none | Command-line arguments |
+| `items[].admin` | `false` | Start elevated (UAC prompt) |
+| `folders[].path` | | Every `.exe` in the folder is listed (`unins*.exe` uninstallers are skipped) |
+| `folders[].recursive` | `false` | Also scan subfolders (2000 programs max per folder) |
+
+A program listed both ways appears once, with its `items` settings. Launch counts are kept in
+`%LOCALAPPDATA%\MinShell\apps-history.json`.
 
 ### `keybinds`
 

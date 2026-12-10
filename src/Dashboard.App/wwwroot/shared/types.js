@@ -49,3 +49,14 @@
  */
 
 export {};
+
+/**
+ * Dashboard.App.Web.AppsEndpoints.AppItem (GET /api/apps)
+ * @typedef {Object} AppItem
+ * @property {string} id      stable; POST /api/apps/launch takes it
+ * @property {string} name
+ * @property {string} path
+ * @property {string | null} args
+ * @property {boolean} admin  launches elevated
+ * @property {string} icon    URL of the icon PNG
+ */
