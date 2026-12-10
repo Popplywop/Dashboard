@@ -152,8 +152,12 @@ internal sealed class LaunchHistory
 {
     public sealed class Record { public int Count { get; set; } public DateTime Last { get; set; } }
 
-    private readonly string _file = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MinShell", "launcher-history.json");
+    private readonly string _file;
+
+    /// <param name="fileName">File name under %LOCALAPPDATA%\MinShell, or a full path (tests).</param>
+    public LaunchHistory(string fileName = "launcher-history.json") =>
+        _file = System.IO.Path.IsPathRooted(fileName) ? fileName : System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MinShell", fileName);
     private readonly object _lock = new();
     private Dictionary<string, Record> _data = new(StringComparer.OrdinalIgnoreCase);
 
@@ -178,6 +182,11 @@ internal sealed class LaunchHistory
             if ((DateTime.UtcNow - r.Last).TotalDays < 7) b += 20;
             return b;
         }
+    }
+
+    public int Count(string key)
+    {
+        lock (_lock) return _data.TryGetValue(key, out var r) ? r.Count : 0;
     }
 
     public IReadOnlyList<string> Top(int n)

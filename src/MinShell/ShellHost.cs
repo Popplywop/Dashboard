@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using MinShell.Apps;
 using MinShell.Bar;
 using MinShell.Bar.Data;
 using MinShell.Core;
@@ -63,6 +64,8 @@ public sealed class ShellHost
 
     public BarDataService? BarData => _barData;
     public LauncherService? Launcher => _launcher;
+    /// <summary>The apps view's programs. Set by <see cref="Start"/> even when the shell is disabled.</summary>
+    public AppsService? Apps { get; private set; }
     public ITrayHost? Tray => _tray;
 
     /// <summary>The "quit" command ran. The host app should close its main window (which calls <see cref="Shutdown"/>).</summary>
@@ -122,6 +125,7 @@ public sealed class ShellHost
             using var _ = new LogTimer("App", "Shell startup");
             var cfg = Config.Load();
             RegisterBuiltinCommands();
+            Apps = new AppsService(Config);
 
             if (!enableShell)
             {
