@@ -6,9 +6,21 @@
  * @typedef {Object} PullRequest
  * @property {number} number
  * @property {string} title
- * @property {string} author     GitHub login (gh's author.login)
+ * @property {string} author     GitHub login
  * @property {string} url
  * @property {string} updatedAt  ISO 8601
+ * @property {string} repo       owner/name
+ * @property {boolean} isDraft
+ * @property {'approved' | 'changes_requested' | 'review_required' | null} review
+ * @property {'success' | 'failure' | 'pending' | null} checks  CI state of the head commit
+ */
+
+/**
+ * Dashboard.Core.Models.PullRequestFeed (GET /api/prs, push prs.updated)
+ * @typedef {Object} PullRequestFeed
+ * @property {PullRequest[]} reviewRequested  open PRs asking for your review
+ * @property {PullRequest[]} mine             your open PRs (minus any already under reviewRequested)
+ * @property {string[]} errors                GitHub errors returned next to partial results
  */
 
 /**

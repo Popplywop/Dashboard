@@ -2,19 +2,25 @@ import { el, relativeTime } from '../dom.js';
 
 /** @typedef {import('../types.js').PullRequest} PullRequest */
 
+/** @type {Record<string, string>} */
+const CHECKS = { success: 'Checks passed', failure: 'Checks failed', pending: 'Checks running' };
+
+/** @type {Record<string, string>} */
+const REVIEW = { approved: 'Approved', changes_requested: 'Changes requested', review_required: 'Review required' };
+
 /**
  * Renders pull requests as links. Clicking a link navigates away from app.local, which the host
  * cancels and opens in the default browser instead.
  *
- *   const list = document.querySelector('pr-list');
+ *   <pr-list empty="No open pull requests"></pr-list>
  *   list.items = prs;
  */
 export class PrList extends HTMLElement {
   /** @type {PullRequest[] | undefined} */
   #items;
-  /** @type {Map<number, string>} number -> updatedAt from the previous render */
+  /** @type {Map<string, string>} url -> updatedAt from the previous render */
   #seen = new Map();
-  /** @type {Set<number>} */
+  /** @type {Set<string>} */
   #fresh = new Set();
   /** @type {number | undefined} */
   #timer;
@@ -22,9 +28,10 @@ export class PrList extends HTMLElement {
   /** @param {PullRequest[]} value */
   set items(value) {
     const firstLoad = this.#items === undefined;
+    // Keyed by URL: numbers repeat across repositories.
     this.#fresh = new Set(
-      firstLoad ? [] : value.filter((pr) => this.#seen.get(pr.number) !== pr.updatedAt).map((pr) => pr.number));
-    this.#seen = new Map(value.map((pr) => [pr.number, pr.updatedAt]));
+      firstLoad ? [] : value.filter((pr) => this.#seen.get(pr.url) !== pr.updatedAt).map((pr) => pr.url));
+    this.#seen = new Map(value.map((pr) => [pr.url, pr.updatedAt]));
     this.#items = value;
     this.render();
   }
@@ -49,7 +56,7 @@ export class PrList extends HTMLElement {
       return;
     }
     if (this.#items.length === 0) {
-      this.replaceChildren(el('p', 'pr-list__empty', 'No open pull requests'));
+      this.replaceChildren(el('p', 'pr-list__empty', this.getAttribute('empty') ?? 'No open pull requests'));
       return;
     }
 
@@ -58,14 +65,28 @@ export class PrList extends HTMLElement {
     for (const pr of this.#items) {
       const link = el('a', 'pr');
       link.href = pr.url;
-      link.title = `#${pr.number} ${pr.title}\n${pr.author} · ${new Date(pr.updatedAt).toLocaleString()}`;
-      if (this.#fresh.has(pr.number)) link.classList.add('pr--fresh');
+      link.title = [
+        `${pr.repo}#${pr.number} ${pr.title}`,
+        `${pr.author} · ${new Date(pr.updatedAt).toLocaleString()}`,
+        pr.checks ? CHECKS[pr.checks] : '',
+        pr.review ? REVIEW[pr.review] : '',
+      ].filter(Boolean).join('\n');
+      if (this.#fresh.has(pr.url)) link.classList.add('pr--fresh');
+
+      const checks = el('span', `pr__checks pr__checks--${pr.checks ?? 'none'}`);
+      checks.setAttribute('aria-label', pr.checks ? CHECKS[pr.checks] : 'No checks');
+
+      const meta = el('span', 'pr__meta');
+      meta.append(el('span', 'pr__author', pr.author));
+      if (pr.isDraft) meta.append(el('span', 'pr__badge pr__badge--draft', 'Draft'));
+      if (pr.review && !pr.isDraft) meta.append(el('span', `pr__badge pr__badge--${pr.review}`, REVIEW[pr.review]));
 
       link.append(
-        el('span', 'pr__number', `#${pr.number}`),
-        el('span', 'pr__title', pr.title),
+        checks,
+        el('span', 'pr__repo', `${pr.repo}#${pr.number}`),
         el('span', 'pr__time', relativeTime(pr.updatedAt, now)),
-        el('span', 'pr__author', pr.author),
+        el('span', 'pr__title', pr.title),
+        meta,
       );
 
       const item = el('li');

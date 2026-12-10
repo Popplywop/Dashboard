@@ -72,6 +72,7 @@ public sealed class MainForm : Form
         _tray.DoubleClick += (_, _) => BringViewsToFront();
 
         _gitHub.PullRequestsUpdated += OnPullRequestsUpdated;
+        _gitHub.RefreshFailed += OnPullRequestsFailed;
         _shell.QuitRequested += Close;
     }
 
@@ -293,8 +294,11 @@ public sealed class MainForm : Form
 
     // ---- push: service events -> subscribed pages ----------------------------------------------
 
-    private void OnPullRequestsUpdated(object? sender, IReadOnlyList<PullRequest> prs)
-        => _web.Hub.Publish("prs.updated", prs);
+    private void OnPullRequestsUpdated(object? sender, PullRequestFeed feed)
+        => _web.Hub.Publish("prs.updated", feed);
+
+    private void OnPullRequestsFailed(object? sender, string message)
+        => _web.Hub.Publish("prs.failed", message);
 
     // ---- tray ----------------------------------------------------------------------------------
 
@@ -342,6 +346,7 @@ public sealed class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _gitHub.PullRequestsUpdated -= OnPullRequestsUpdated;
+        _gitHub.RefreshFailed -= OnPullRequestsFailed;
         _shell.QuitRequested -= Close;
         // Restores hidden windows, the Windows taskbar and the work area before anything else goes away.
         _shell.Shutdown();

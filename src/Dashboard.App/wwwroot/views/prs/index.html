@@ -12,7 +12,14 @@
     <button type="button" id="refresh" class="icon-button" title="Refresh" aria-label="Refresh">&#xE72C;</button>
   </view-header>
   <main class="view-body">
-    <pr-list></pr-list>
+    <section class="pr-section" aria-labelledby="review-title">
+      <h2 id="review-title" class="pr-section__title">Review requested <span id="review-count" class="pr-section__count"></span></h2>
+      <pr-list id="review" empty="Nothing waiting for your review"></pr-list>
+    </section>
+    <section class="pr-section" aria-labelledby="mine-title">
+      <h2 id="mine-title" class="pr-section__title">Mine <span id="mine-count" class="pr-section__count"></span></h2>
+      <pr-list id="mine" empty="You have no open pull requests"></pr-list>
+    </section>
   </main>
   <footer id="status" class="status" role="status"></footer>
 </body>

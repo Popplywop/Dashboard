@@ -3,31 +3,40 @@ using CliWrap.Buffered;
 
 namespace Dashboard.Core.Services;
 
-/// <summary>Runs the gh CLI. gh uses its own cached auth; no credentials pass through here.</summary>
-public sealed class GhCliPullRequestSource(GitHubOptions options) : IPullRequestSource
+/// <summary>Runs <c>gh api graphql</c>. gh uses its own cached auth; no credentials pass through here.</summary>
+public sealed class GhCliPullRequestSource : IPullRequestSource
 {
-    public const string JsonFields = "number,title,author,url,updatedAt";
+    /// <summary>Both sections in one request. Search strings are passed as variables, never spliced into the query.</summary>
+    public const string Query = """
+        query($review: String!, $mine: String!, $first: Int!) {
+          review: search(query: $review, type: ISSUE, first: $first) { nodes { ...pr } }
+          mine: search(query: $mine, type: ISSUE, first: $first) { nodes { ...pr } }
+        }
+        fragment pr on PullRequest {
+          number title url updatedAt isDraft reviewDecision
+          author { login }
+          repository { nameWithOwner }
+          commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        }
+        """;
 
-    public async Task<string> GetPullRequestJsonAsync(CancellationToken cancellationToken)
+    public async Task<string> GetPullRequestJsonAsync(GitHubOptions options, CancellationToken cancellationToken)
     {
-        var command = Cli.Wrap("gh")
-            .WithArguments(args =>
-            {
-                args.Add("pr").Add("list")
-                    .Add("--json").Add(JsonFields)
-                    .Add("--limit").Add(options.Limit);
-                if (!string.IsNullOrWhiteSpace(options.Repo))
-                    args.Add("--repo").Add(options.Repo);
-            })
-            .WithValidation(CommandResultValidation.None);
+        var result = await Cli.Wrap("gh")
+            .WithArguments(args => args
+                .Add("api").Add("graphql")
+                .Add("-f").Add("query=" + Query)
+                .Add("-f").Add("review=" + options.ReviewSearch())
+                .Add("-f").Add("mine=" + options.MineSearch())
+                .Add("-F").Add("first=" + options.PageSize()))
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(cancellationToken);
 
-        if (!string.IsNullOrWhiteSpace(options.WorkingDirectory))
-            command = command.WithWorkingDirectory(options.WorkingDirectory);
-
-        var result = await command.ExecuteBufferedAsync(cancellationToken);
-        if (result.ExitCode != 0)
+        // gh exits 1 when the response has GraphQL errors but still prints it; partial data (one org needs SSO,
+        // say) is worth showing, so only an empty answer is a failure.
+        if (result.ExitCode != 0 && string.IsNullOrWhiteSpace(result.StandardOutput))
             throw new InvalidOperationException(
-                $"gh pr list exited with code {result.ExitCode}: {result.StandardError.Trim()}");
+                $"gh api graphql exited with code {result.ExitCode}: {result.StandardError.Trim()}");
 
         return result.StandardOutput;
     }

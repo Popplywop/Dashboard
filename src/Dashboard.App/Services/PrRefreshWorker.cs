@@ -4,17 +4,25 @@ using Microsoft.Extensions.Logging;
 
 namespace Dashboard.App.Services;
 
-/// <summary>Refreshes PRs on a timer. GitHubService raises PullRequestsUpdated; MainForm pushes "prs.updated".</summary>
-public sealed class PrRefreshWorker(GitHubService gitHub, GitHubOptions options, ILogger<PrRefreshWorker> logger)
+/// <summary>
+/// Refreshes PRs every github.refreshSeconds, and at once when config.json changes (new orgs, fake data toggled).
+/// GitHubService raises PullRequestsUpdated; MainForm pushes "prs.updated".
+/// </summary>
+public sealed class PrRefreshWorker(GitHubService gitHub, GitHubSettings settings, ILogger<PrRefreshWorker> logger)
     : BackgroundService
 {
+    private readonly SemaphoreSlim _wake = new(0, 1);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(5, options.RefreshSeconds)));
+        settings.Changed += Wake;
         try
         {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
+            while (!stoppingToken.IsCancellationRequested)
             {
+                // Re-read each round: the interval is hot-reloaded too.
+                var interval = TimeSpan.FromSeconds(Math.Max(5, settings.Current.RefreshSeconds));
+                await _wake.WaitAsync(interval, stoppingToken);
                 try
                 {
                     await gitHub.RefreshAsync(stoppingToken);
@@ -29,5 +37,15 @@ public sealed class PrRefreshWorker(GitHubService gitHub, GitHubOptions options,
         {
             // shutting down
         }
+        finally
+        {
+            settings.Changed -= Wake;
+        }
+    }
+
+    private void Wake()
+    {
+        // At most one pending wake: a burst of config saves still means one refresh.
+        try { _wake.Release(); } catch (SemaphoreFullException) { }
     }
 }

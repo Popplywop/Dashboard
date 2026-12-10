@@ -55,6 +55,7 @@ public sealed class ShellFixture : IDisposable
             {
               "general": { "hideWindowsTaskbar": false },
               "launcher": { "indexUserFiles": false },
+              "github": { "useFakeData": true },
               "bar": { "enabled": true }
             }
             """);

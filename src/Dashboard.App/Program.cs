@@ -65,13 +65,14 @@ static class Program
         builder.Configuration.AddUserSecrets(typeof(Program).Assembly, optional: true);
         builder.Logging.AddProvider(new ShellLogProvider()); // one log file for shell and dashboard
 
-        var gitHubOptions = builder.Configuration.GetSection("GitHub").Get<GitHubOptions>() ?? new GitHubOptions();
-        builder.Services.AddSingleton(gitHubOptions);
+        // The github section of config.json, read on every use so edits apply without a restart.
+        var gitHubSettings = new GitHubSettings(() => GitHubOptionsOf(shell.Config.Current.Github));
+        shell.ConfigChanged += _ => gitHubSettings.NotifyChanged();
+        builder.Services.AddSingleton(gitHubSettings);
         builder.Services.AddSingleton(TimeProvider.System);
-        if (gitHubOptions.UseFakeData)
-            builder.Services.AddSingleton<IPullRequestSource, FakePullRequestSource>();
-        else
-            builder.Services.AddSingleton<IPullRequestSource, GhCliPullRequestSource>();
+        builder.Services.AddSingleton<GhCliPullRequestSource>();
+        builder.Services.AddSingleton<FakePullRequestSource>();
+        builder.Services.AddSingleton<IPullRequestSource, SwitchingPullRequestSource>();
         builder.Services.AddSingleton<GitHubService>();
         builder.Services.AddHostedService<PrRefreshWorker>();
 
@@ -99,4 +100,13 @@ static class Program
         }
         return 0;
     }
+
+    private static GitHubOptions GitHubOptionsOf(GitHubConfig c) => new()
+    {
+        Orgs = [.. c.Orgs],
+        IncludeTeamRequests = c.IncludeTeamRequests,
+        UseFakeData = c.UseFakeData,
+        Limit = c.Limit,
+        RefreshSeconds = c.RefreshSeconds,
+    };
 }

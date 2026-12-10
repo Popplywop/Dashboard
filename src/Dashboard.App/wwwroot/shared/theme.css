@@ -157,12 +157,14 @@ pr-list {
 
 .pr {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 8px 1fr auto;
   grid-template-areas:
-    "number title  time"
-    ".      author author";
+    "checks repo  time"
+    ".      title title"
+    ".      meta  meta";
+  align-items: center;
   column-gap: 8px;
-  row-gap: 2px;
+  row-gap: 3px;
   padding: 8px 10px;
   border-radius: var(--radius);
   background: var(--surface);
@@ -177,10 +179,26 @@ pr-list {
   background: var(--pressed);
 }
 
-.pr__number {
-  grid-area: number;
+.pr__checks {
+  grid-area: checks;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.pr__checks--success { background: #6ccb5f; }
+.pr__checks--failure { background: var(--danger); }
+.pr__checks--pending { background: #fce100; }
+.pr__checks--none { border: 1px solid var(--divider); }
+
+.pr__repo {
+  grid-area: repo;
   color: var(--text-muted);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pr__title {
@@ -198,10 +216,43 @@ pr-list {
   white-space: nowrap;
 }
 
-.pr__author {
-  grid-area: author;
-  color: var(--text-muted);
+.pr__meta {
+  grid-area: meta;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
+}
+
+.pr__author {
+  color: var(--text-muted);
+}
+
+.pr__badge {
+  padding: 0 6px;
+  border: 1px solid var(--divider);
+  border-radius: 999px;
+  color: var(--text-muted);
+}
+
+.pr__badge--approved { color: #6ccb5f; border-color: color-mix(in srgb, #6ccb5f 40%, transparent); }
+.pr__badge--changes_requested { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+
+/* ---- prs view sections ---- */
+
+.pr-section__title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 10px 6px 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pr-section__count {
+  font-weight: 400;
+  color: var(--text-muted);
 }
 
 .pr--fresh::before {
