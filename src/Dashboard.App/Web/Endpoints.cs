@@ -17,6 +17,7 @@ public static class Endpoints
             .Map("GET", "prs", async req => await gitHub.GetPullRequestsAsync(req.CancellationToken))
             .Map("POST", "prs/refresh", async req => await gitHub.RefreshAsync(req.CancellationToken))
             .MapShell(shell)
-            .MapRules(shell);
+            .MapRules(shell)
+            .MapApps(shell);
     }
 }

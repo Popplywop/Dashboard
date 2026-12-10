@@ -18,6 +18,7 @@ public sealed class ShellConfig
     public WorkspacesConfig Workspaces { get; set; } = new();
     public SnapConfig Snap { get; set; } = new();
     public LauncherConfig Launcher { get; set; } = new();
+    public AppsConfig Apps { get; set; } = new();
     public List<KeybindConfig> Keybinds { get; set; } = KeybindConfig.Defaults();
 }
 
@@ -99,6 +100,35 @@ public sealed class LauncherConfig
     public bool IndexUserFiles { get; set; } = true;
     /// <summary>Window material behind the launcher page: acrylic | mica | none.</summary>
     public string Backdrop { get; set; } = "acrylic";
+}
+
+/// <summary>Programs shown in the "apps" view.</summary>
+public sealed class AppsConfig
+{
+    /// <summary>Programs listed one by one.</summary>
+    public List<AppItemConfig> Items { get; set; } = new();
+    /// <summary>Folders whose .exe files are listed.</summary>
+    public List<AppFolderConfig> Folders { get; set; } = new();
+}
+
+public sealed class AppItemConfig
+{
+    /// <summary>Full path of the program; environment variables (%USERPROFILE%) are expanded.</summary>
+    public string Path { get; set; } = "";
+    /// <summary>Label shown in the view. Defaults to the file name without extension.</summary>
+    public string? Name { get; set; }
+    /// <summary>Command-line arguments passed on launch.</summary>
+    public string? Args { get; set; }
+    /// <summary>Launch elevated (UAC prompt).</summary>
+    public bool Admin { get; set; }
+}
+
+public sealed class AppFolderConfig
+{
+    /// <summary>Folder to scan; environment variables are expanded.</summary>
+    public string Path { get; set; } = "";
+    /// <summary>Also scan subfolders.</summary>
+    public bool Recursive { get; set; }
 }
 
 public sealed class KeybindConfig

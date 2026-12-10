@@ -144,6 +144,9 @@ public sealed class MainForm : Form
     private void WireShellPushes()
     {
         _shell.ConfigChanged += _ => _web.Hub.Publish("theme.changed", null);
+        // The apps view lists what config.json names; it refetches rather than receiving the list, so the folder
+        // scan only runs when a page actually wants it.
+        _shell.ConfigChanged += _ => _web.Hub.Publish("apps.changed", null);
         // The rules view stays alive while hidden, so without this it would show (and could save back) the
         // rules as they were when it first loaded, losing edits made by remember-window or by hand.
         if (_shell.Rules is { } rules) rules.Changed += _ => _web.Hub.Publish("rules.changed", null);
