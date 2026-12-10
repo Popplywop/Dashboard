@@ -76,11 +76,11 @@ async function launch(app) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: app.id }),
     });
+    filter.value = '';
+    // Launch counts changed, so the order may have too. Reload first: it rewrites the status line.
+    await load();
     status.classList.remove('status--error');
     status.textContent = res.outcome === 'cancelled' ? `${app.name}: cancelled` : `Started ${app.name}`;
-    filter.value = '';
-    // Launch counts changed, so the order may have too.
-    await load();
   } catch (err) {
     fail(err);
   }
