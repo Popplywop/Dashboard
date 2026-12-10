@@ -19,6 +19,7 @@ public sealed class ShellConfig
     public SnapConfig Snap { get; set; } = new();
     public LauncherConfig Launcher { get; set; } = new();
     public AppsConfig Apps { get; set; } = new();
+    public GitHubConfig Github { get; set; } = new();
     public List<KeybindConfig> Keybinds { get; set; } = KeybindConfig.Defaults();
 }
 
@@ -100,6 +101,20 @@ public sealed class LauncherConfig
     public bool IndexUserFiles { get; set; } = true;
     /// <summary>Window material behind the launcher page: acrylic | mica | none.</summary>
     public string Backdrop { get; set; } = "acrylic";
+}
+
+/// <summary>The PRs view. Mapped onto Dashboard.Core's GitHubOptions by Dashboard.App.</summary>
+public sealed class GitHubConfig
+{
+    /// <summary>Organizations to search; empty searches all of GitHub.</summary>
+    public List<string> Orgs { get; set; } = new();
+    /// <summary>Also count review requests made to one of your teams.</summary>
+    public bool IncludeTeamRequests { get; set; }
+    /// <summary>Show canned data instead of calling the gh CLI.</summary>
+    public bool UseFakeData { get; set; }
+    /// <summary>Maximum PRs per section (1-100).</summary>
+    public int Limit { get; set; } = 30;
+    public int RefreshSeconds { get; set; } = 60;
 }
 
 /// <summary>Programs shown in the "apps" view.</summary>

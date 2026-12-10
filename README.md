@@ -66,12 +66,17 @@ Pages run with a strict CSP (`default-src 'self'`): no inline scripts or styles,
 - **Views**: drag one by its header and resize it from its edges. When you let go, it snaps to nearby views or the screen
   edge with a 10px gap. Layout is saved to `%LOCALAPPDATA%\Dashboard\views.json`. Toggle all with `views-toggle`
   (`win+alt+d`) or the bar's `views` widget, one with `view <id>`. Views are never hidden by workspaces.
-- **Fake data**: `GitHub:UseFakeData` in `src/Dashboard.App/appsettings.json` is `true`. Set it to `false` to run
-  `gh pr list` for real (set `GitHub:Repo` to `owner/name`, or `GitHub:WorkingDirectory` to a clone).
+- **Pull requests view** (`view prs`): your open PRs in two sections, *Review requested* (someone asked you to review)
+  and *Mine* (you wrote it), across the orgs in the [`github`](#github) section of config.json. Each row shows
+  `owner/repo#number`, the title, a CI dot (green passed, red failed, yellow running, hollow none), the review state and a
+  Draft badge. A PR that is in both sections is shown under *Review requested* only. Click a row to open it in the browser.
+  It needs the [GitHub CLI](https://cli.github.com) signed in (`gh auth login`); set `github.useFakeData` to `true`
+  for canned data.
 - **Adding a view**: add `{ "id": "logs", "title": "Logs", "visible": true }` to `src/Dashboard.App/views.json`, create
   `wwwroot/views/logs/index.html` and `logs.js`, and map its API routes in `src/Dashboard.App/Web/Endpoints.cs`.
 - Push subscriptions come from the page: `on(topic, fn)` posts `subscribe` to the host, and `PushHub` sends a topic only
-  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces` (each workspace carries `attention`), `bar.title`, `bar.tray`, `theme.changed`, `rules.changed` (rules.json was reloaded or saved), `apps.changed` (config.json was reloaded; the apps view refetches).
+  to pages that subscribed to it. Shell topics: `bar.stats`, `bar.workspaces` (each workspace carries `attention`), `bar.title`, `bar.tray`, `theme.changed`, `rules.changed` (rules.json was reloaded or saved), `apps.changed` (config.json was reloaded; the apps view refetches). Dashboard topics: `prs.updated` (the PR feed),
+  `prs.failed` (a refresh failed; the message).
 - **Apps view** (`view apps`, hidden by default): a grid of the programs listed in the [`apps`](#apps) section of
   config.json, most launched first. Type to filter, Enter starts the first match, a click starts any tile. A shield marks
   programs that start elevated. The refresh button rescans the folders.
@@ -179,7 +184,7 @@ case-insensitive camelCase). Written with defaults on first run and **hot reload
 `reload-config`). A parse error keeps the previous config and logs an error. Changing only non-bar settings
 (keybinds, workspaces, launcher...) does not rebuild the bars.
 
-Dashboard settings (`Shell:Enabled`, `Shell:Backdrop` for views, `GitHub:*`) are in `appsettings.json` or on the command line (`--Shell:Enabled=false`).
+Dashboard settings (`Shell:Enabled`, `Shell:Backdrop` for views) are in `appsettings.json` or on the command line (`--Shell:Enabled=false`).
 
 - `--Shell:ConfigDir=<path>` uses that folder instead of `%USERPROFILE%\.dashboard`: `config.json`, `www\`, `rules.json`, `views.json` (the view layout) and the WebView2 profile all live there, and the `.minshell` migration is skipped. Logs, recovery/state files, the IPC pipe and the single-instance mutex are unchanged, so it cannot run beside a normal instance.
 - `--Shell:DevToolsPort=<port>` (1-65535) opens the WebView2 remote debugging port on `127.0.0.1`, which exposes every page. It is off by default, logs a warning when on, and is meant for the automated tests only.
@@ -258,6 +263,21 @@ workspace has no window, focus goes to the desktop, so keystrokes never go to a 
 | `extraFolders` | `[]` | Extra folders indexed for shortcuts, in addition to the Start Menu folders |
 | `indexUserFiles` | `true` | Also index Desktop, Documents and Downloads (depth 3, 20000 entries max) |
 | `backdrop` | `"acrylic"` | Window material behind the launcher page: `acrylic`, `mica`, `none` |
+
+### `github`
+
+The pull requests view. Saving config.json refreshes the view at once.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `orgs` | `[]` | Organizations (or users) to search, e.g. `["acme", "acme-labs"]`. Empty: all of GitHub |
+| `includeTeamRequests` | `false` | Also list PRs whose review was requested from one of your teams, not only from you by name |
+| `useFakeData` | `false` | Show canned data instead of calling `gh` |
+| `limit` | `30` | Maximum PRs per section (1-100) |
+| `refreshSeconds` | `60` | How often the view refreshes (5 minimum) |
+
+The view runs one `gh api graphql` search per refresh with gh's own sign-in. If an org needs SSO for your token, its
+PRs are missing and the status line says why (`gh auth refresh` or authorize the token for that org).
 
 ### `apps`
 
