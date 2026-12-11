@@ -66,8 +66,13 @@ export const widgets = {
   views: (bar) => {
     const root = el('div', 'chip chip--button');
     root.append(el('span', 'icon', GLYPH.views));
-    root.title = 'Show/hide dashboard views';
-    root.addEventListener('click', () => bar.command('views-toggle'));
+    root.title = 'Dashboard views';
+    // The host opens a native menu (one check per view, show all, hide all) on the chip's edge facing the screen.
+    root.addEventListener('click', () => {
+      const r = root.getBoundingClientRect();
+      const bottom = document.documentElement.dataset.position === 'bottom';
+      bar.send('views-menu', { x: r.left, y: bottom ? r.top : r.bottom });
+    });
     return { el: root };
   },
 

@@ -52,6 +52,7 @@ public static class Win32
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
 
     // ---- keyboard
 
@@ -158,6 +159,9 @@ public static class Win32
         try { return System.Diagnostics.Process.GetProcessById((int)ProcessId(h)).ProcessName; }
         catch (ArgumentException) { return ""; }
     }
+
+    /// <summary>WS_EX_TOPMOST in GWL_EXSTYLE: the window is always on top.</summary>
+    public static bool IsTopMost(IntPtr h) => (GetWindowLongPtr(h, -20).ToInt64() & 0x8) != 0;
 
     public static List<IntPtr> TopLevelWindows()
     {

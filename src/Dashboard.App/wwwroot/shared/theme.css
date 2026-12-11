@@ -103,6 +103,10 @@ view-header {
   opacity: 0.4;
 }
 
+.view-header__pin[aria-pressed="true"] {
+  color: var(--accent);
+}
+
 .view-header__close:hover {
   background: #c42b1c;
   color: #fff;
