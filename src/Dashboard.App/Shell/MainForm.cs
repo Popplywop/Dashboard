@@ -37,6 +37,7 @@ public sealed class MainForm : Form
     private readonly Dictionary<string, ViewForm> _forms = new(StringComparer.OrdinalIgnoreCase);
     private readonly NotifyIcon _tray;
     private ContextMenuStrip? _barMenu;
+    private ContextMenuStrip? _viewsMenu;
     private bool _started;
 
     public MainForm(
@@ -136,7 +137,9 @@ public sealed class MainForm : Form
     // ---- shell pages ---------------------------------------------------------------------------
 
     private BarWindow CreateBarWindow(BarMonitor monitor, BarConfig config)
-        => new BarForm(monitor, config, _web, _shell.Tray, () => _barMenu ??= BuildBarMenu());
+        => new BarForm(monitor, config, _web, _shell.Tray,
+            () => _barMenu ??= BuildBarMenu(),
+            () => _viewsMenu ??= BuildViewsMenu());
 
     private LauncherForm? CreateLauncherWindow(MinShell.Launcher.LauncherService _)
         => _web.Environment is null ? null : new LauncherForm(_web, _shell.Config.Current.Launcher.Backdrop);
@@ -164,7 +167,9 @@ public sealed class MainForm : Form
         void Item(string text, string command)
             => menu.Items.Add(text, null, (_, _) => _shell.Commands.Execute(command, "bar-menu"));
         Item("Launcher", "launcher");
-        Item("Show/hide views", "views-toggle");
+        var views = new ToolStripMenuItem("Views");
+        views.DropDown = BuildViewsMenu();
+        menu.Items.Add(views);
         menu.Items.Add(new ToolStripSeparator());
         Item("Open config", "open-config");
         Item("Open config folder", "open-config-folder");
@@ -176,23 +181,59 @@ public sealed class MainForm : Form
         return menu;
     }
 
+    /// <summary>One checkable item per view, then show all / hide all. Opened by the bar's views widget.</summary>
+    private ContextMenuStrip BuildViewsMenu()
+    {
+        // The window title lets the end-to-end tests find the open menu.
+        var menu = new ContextMenuStrip { Renderer = new DarkMenuRenderer(), Text = "Dashboard views" };
+        foreach (var view in _views)
+        {
+            var item = new ToolStripMenuItem(view.Title) { Tag = view };
+            item.Click += (_, _) => ToggleView(view);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Show all", null, (_, _) => _shell.Commands.Execute("views-show", "bar-menu"));
+        menu.Items.Add("Hide all", null, (_, _) => _shell.Commands.Execute("views-hide", "bar-menu"));
+        menu.Opening += (_, _) => CheckVisibleViews(menu.Items);
+        return menu;
+    }
+
+    private static void CheckVisibleViews(ToolStripItemCollection items)
+    {
+        foreach (var item in items.OfType<ToolStripMenuItem>())
+            if (item.Tag is ViewDefinition v)
+                item.Checked = v.Visible;
+    }
+
     // ---- views ---------------------------------------------------------------------------------
 
     private void RegisterViewCommands()
     {
         var c = _shell.Commands;
         c.Register("view", "view <id> — show or hide a dashboard view", args =>
-        {
-            var view = _views.FirstOrDefault(v => args.Length > 0 && v.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase))
-                ?? throw new ArgumentException($"unknown view; known: {string.Join(", ", _views.Select(v => v.Id))}");
-            ToggleView(view);
-        });
+            ToggleView(FindView(args)));
+        c.Register("view-pin", "view-pin <id> — keep a dashboard view on top of every window, or stop", args =>
+            TogglePin(FindView(args)));
         c.Register("views-show", "show every dashboard view", _ => ShowAllViews());
         c.Register("views-hide", "hide every dashboard view", _ => HideAllViews());
         c.Register("views-toggle", "hide the dashboard views if any is visible, else show them all", _ =>
         {
             if (_forms.Values.Any(f => f.Visible)) HideAllViews(); else ShowAllViews();
         });
+    }
+
+    private ViewDefinition FindView(string[] args)
+        => _views.FirstOrDefault(v => args.Length > 0 && v.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase))
+           ?? throw new ArgumentException($"unknown view; known: {string.Join(", ", _views.Select(v => v.Id))}");
+
+    /// <summary>A hidden view keeps the pin and is shown pinned next time.</summary>
+    private void TogglePin(ViewDefinition view)
+    {
+        view.TopMost = !view.TopMost;
+        if (_forms.TryGetValue(view.Id, out var form))
+            form.ApplyTopMost();
+        SaveLayout();
     }
 
     private async void ToggleView(ViewDefinition view)
@@ -243,6 +284,7 @@ public sealed class MainForm : Form
         };
         form.HideRequested += (_, _) => HideView(view);
         form.LayoutCommitted += (_, _) => SaveLayout();
+        form.PinToggleRequested += (_, _) => TogglePin(view);
         _forms[view.Id] = form;
 
         form.Show();
@@ -319,12 +361,7 @@ public sealed class MainForm : Form
         menu.Items.Add("Exit", null, (_, _) => Close());
 
         // Reflect current visibility each time the menu opens.
-        menu.Opening += (_, _) =>
-        {
-            foreach (var item in menu.Items.OfType<ToolStripMenuItem>())
-                if (item.Tag is ViewDefinition v)
-                    item.Checked = v.Visible;
-        };
+        menu.Opening += (_, _) => CheckVisibleViews(menu.Items);
         return menu;
     }
 
@@ -353,6 +390,7 @@ public sealed class MainForm : Form
         _tray.Visible = false;
         _tray.Dispose();
         _barMenu?.Dispose();
+        _viewsMenu?.Dispose();
         base.OnFormClosed(e);
     }
 }

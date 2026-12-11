@@ -8,20 +8,23 @@ namespace Dashboard.App.Shell;
 /// <summary>
 /// A status bar: MinShell's native bar window (placement, AppBar, fullscreen hiding) filled with the bar page
 /// (wwwroot/views/bar). The page renders the widgets; this class only handles what a page cannot do itself:
-/// the native right-click menu and forwarding tray-icon clicks with physical screen coordinates.
+/// the native right-click and views menus and forwarding tray-icon clicks with physical screen coordinates.
 /// </summary>
 internal sealed class BarForm : BarWindow
 {
     private readonly PageHost _page;
     private readonly ITrayHost? _tray;
     private readonly Func<ContextMenuStrip> _menu;
+    private readonly Func<ContextMenuStrip> _viewsMenu;
     private readonly ILogger _logger;
 
-    public BarForm(BarMonitor monitor, BarConfig config, WebContext context, ITrayHost? tray, Func<ContextMenuStrip> menu)
+    public BarForm(BarMonitor monitor, BarConfig config, WebContext context, ITrayHost? tray, Func<ContextMenuStrip> menu,
+        Func<ContextMenuStrip> viewsMenu)
         : base(monitor, config)
     {
         _tray = tray;
         _menu = menu;
+        _viewsMenu = viewsMenu;
         _logger = context.LoggerFactory.CreateLogger("Page.bar");
         var position = Uri.EscapeDataString(config.Position);
         var device = Uri.EscapeDataString(monitor.Device);
@@ -57,7 +60,29 @@ internal sealed class BarForm : BarWindow
             case "tray-click":
                 TrayClick(message);
                 break;
+            case "views-menu":
+                ShowViewsMenu(message);
+                break;
         }
+    }
+
+    /// <summary>{ x, y }: the views widget's edge facing the screen, in CSS pixels of the page.</summary>
+    private void ShowViewsMenu(PageMessage message)
+    {
+        var at = ToScreen(message.GetNumber("x") ?? 0, message.GetNumber("y") ?? 0);
+        // Open away from the screen edge the bar sits on.
+        var direction = Config.Position.Equals("bottom", StringComparison.OrdinalIgnoreCase)
+            ? ToolStripDropDownDirection.AboveRight
+            : ToolStripDropDownDirection.BelowRight;
+        _viewsMenu().Show(at, direction);
+    }
+
+    /// <summary>The page is laid out in CSS pixels at the monitor's scale; screen coordinates are physical pixels.</summary>
+    private Point ToScreen(double x, double y)
+    {
+        var scale = DeviceDpi / 96.0;
+        var origin = PointToScreen(Point.Empty);
+        return new Point(origin.X + (int)Math.Round(x * scale), origin.Y + (int)Math.Round(y * scale));
     }
 
     /// <summary>{ key, button: left|right|middle, double, x, y } with x/y the icon centre in CSS pixels of the page.</summary>
@@ -76,11 +101,9 @@ internal sealed class BarForm : BarWindow
             "middle" => TrayMouseButton.Middle,
             _ => TrayMouseButton.Left,
         };
-        // The page is laid out in CSS pixels at the monitor's scale; the tray protocol wants physical pixels.
-        var scale = DeviceDpi / 96.0;
-        var origin = PointToScreen(Point.Empty);
-        var x = origin.X + (int)Math.Round((message.GetNumber("x") ?? 0) * scale);
-        var y = origin.Y + (int)Math.Round((message.GetNumber("y") ?? 0) * scale);
+        // The tray protocol wants physical pixels.
+        var at = ToScreen(message.GetNumber("x") ?? 0, message.GetNumber("y") ?? 0);
+        var (x, y) = (at.X, at.Y);
         Log.Info("Bar", $"[{Monitor.Device}] tray click {button}{(message.GetBool("double") ? " (double)" : "")} on '{icon.ProcessName}' at physical ({x},{y})");
         _tray!.SendClick(icon, button, message.GetBool("double"), x, y);
     }

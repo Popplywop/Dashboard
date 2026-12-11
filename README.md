@@ -65,7 +65,11 @@ Pages run with a strict CSP (`default-src 'self'`): no inline scripts or styles,
 - **Tray icon** (hidden with the taskbar in taskbar-replacement mode; use the bar instead): shows or hides views and exits.
 - **Views**: drag one by its header and resize it from its edges. When you let go, it snaps to nearby views or the screen
   edge with a 10px gap. Layout is saved to `%LOCALAPPDATA%\Dashboard\views.json`. Toggle all with `views-toggle`
-  (`win+alt+d`) or the bar's `views` widget, one with `view <id>`. Views are never hidden by workspaces.
+  (`win+alt+d`), one with `view <id>`. Clicking the bar's `views` widget (or *Views* in the bar's right-click menu)
+  opens a menu with a check per view, *Show all* and *Hide all*. Views are never hidden by workspaces.
+- **Pin**: the pin button in a view's header (or `view-pin <id>`) keeps that view above every other window, not only
+  the other views; press it again to unpin. The pin is saved with the layout, and a hidden pinned view comes back
+  pinned.
 - **Pull requests view** (`view prs`): your open PRs in two sections, *Review requested* (someone asked you to review)
   and *Mine* (you wrote it), across the orgs in the [`github`](#github) section of config.json. Each row shows
   `owner/repo#number`, the title, a CI dot (green passed, red failed, yellow running, hollow none), the review state and a
@@ -419,6 +423,7 @@ show them.
 | `emergency-restore` | Show every hidden window and the Windows taskbar |
 | `volume up\|down\|mute\|set <0-100>` | Master volume of the default output device |
 | `view <id>`, `views-show`, `views-hide`, `views-toggle` | Show / hide dashboard views |
+| `view-pin <id>` | Keep a dashboard view on top of every window, or stop (toggle) |
 | `open-config-folder` | Open `%USERPROFILE%\.dashboard` (config and the `www` override folder) |
 | `quit` | Exit (restores windows, taskbar, work area) |
 

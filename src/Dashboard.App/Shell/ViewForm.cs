@@ -6,6 +6,7 @@ namespace Dashboard.App.Shell;
 /// <summary>
 /// One floating dashboard view: a borderless, resizable window hosting its page (wwwroot/views/{id}/index.html).
 /// Dragged by its header, resized from its edges, snapped to neighbours and screen edges on release.
+/// Pinned views (the header's pin button or <c>view-pin</c>) stay above every other window.
 /// </summary>
 internal sealed class ViewForm : Form
 {
@@ -35,6 +36,7 @@ internal sealed class ViewForm : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         Bounds = initialBounds;
+        TopMost = view.TopMost;
         MinimumSize = new Size(240, 160);
         // Black under an extended DWM frame is rendered as the system backdrop.
         BackColor = Color.Black;
@@ -42,6 +44,8 @@ internal sealed class ViewForm : Form
 
         _page = new PageHost(this, context, $"/views/{view.Id}/index.html", view.Id);
         _page.MessageReceived += OnPageMessage;
+        // Also after F5: the reloaded page has lost the pin button's state.
+        _page.Loaded += PushState;
     }
 
     public ViewDefinition View => _view;
@@ -49,10 +53,22 @@ internal sealed class ViewForm : Form
     /// <summary>The user hid the view (close button or Alt+F4).</summary>
     public event EventHandler? HideRequested;
 
+    /// <summary>The user pressed the header's pin button.</summary>
+    public event EventHandler? PinToggleRequested;
+
     /// <summary>A move or resize finished (after snapping).</summary>
     public event EventHandler? LayoutCommitted;
 
     public Task InitializeAsync() => _page.InitializeAsync();
+
+    /// <summary>Applies <see cref="ViewDefinition.TopMost"/> to the window and tells the page.</summary>
+    public void ApplyTopMost()
+    {
+        TopMost = _view.TopMost;
+        PushState();
+    }
+
+    private void PushState() => _page.Push("view.state", new { topMost = _view.TopMost });
 
     private void OnPageMessage(PageMessage message)
     {
@@ -63,6 +79,9 @@ internal sealed class ViewForm : Form
                 break;
             case "close":
                 HideRequested?.Invoke(this, EventArgs.Empty);
+                break;
+            case "pin":
+                PinToggleRequested?.Invoke(this, EventArgs.Empty);
                 break;
         }
     }

@@ -1,8 +1,9 @@
-import { send } from '../api.js';
+import { on, send } from '../api.js';
 import { el } from '../dom.js';
 
 /**
- * Drag strip + title + actions + close. Any child elements (e.g. buttons) become actions.
+ * Drag strip + title + actions + pin + close. Any child elements (e.g. buttons) become actions.
+ * The pin keeps the view's window above every other window; its state arrives as the view.state push.
  *
  *   <view-header heading="Pull requests">
  *     <button type="button">…</button>
@@ -15,6 +16,20 @@ export class ViewHeader extends HTMLElement {
 
     const actions = el('div', 'view-header__actions');
     actions.append(...Array.from(this.children));
+
+    const pin = el('button', 'icon-button view-header__pin', '\uE718'); // Pin
+    pin.type = 'button';
+    pin.addEventListener('click', () => send('pin'));
+    /** @param {boolean} pinned */
+    const showPinned = (pinned) => {
+      pin.setAttribute('aria-pressed', String(pinned));
+      pin.textContent = pinned ? '\uE840' : '\uE718'; // Pinned : Pin
+      pin.title = pinned ? 'Unpin (stop keeping on top)' : 'Pin (keep on top of other windows)';
+      pin.setAttribute('aria-label', pin.title);
+    };
+    showPinned(false);
+    on('view.state', (/** @type {{ topMost: boolean }} */ s) => showPinned(s.topMost));
+    actions.append(pin);
 
     const close = el('button', 'icon-button view-header__close', '');
     close.type = 'button';

@@ -12,6 +12,8 @@ public sealed class ViewDefinition
     public required string Id { get; init; }
     public required string Title { get; init; }
     public bool Visible { get; set; } = true;
+    /// <summary>Always on top of every other window (Windows' topmost band), not only of the other views.</summary>
+    public bool TopMost { get; set; }
     public ViewBounds? Bounds { get; set; }
 }
 
@@ -22,7 +24,7 @@ public sealed record ViewBounds(int X, int Y, int Width, int Height)
 }
 
 /// <summary>
-/// The shipped views.json (next to the exe) defines which views exist. The user's visibility and bounds
+/// The shipped views.json (next to the exe) defines which views exist. The user's visibility, pin (always on top) and bounds
 /// are saved to %LOCALAPPDATA%\Dashboard\views.json (or <Shell:ConfigDir>\views.json) and merged over it on start.
 /// </summary>
 public sealed partial class ViewRegistry(ILogger<ViewRegistry> logger, IConfiguration configuration)
@@ -51,6 +53,7 @@ public sealed partial class ViewRegistry(ILogger<ViewRegistry> logger, IConfigur
             if (saved.TryGetValue(view.Id, out var state))
             {
                 view.Visible = state.Visible;
+                view.TopMost = state.TopMost;
                 view.Bounds = state.Bounds ?? view.Bounds;
             }
             views.Add(view);
