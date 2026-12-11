@@ -2,6 +2,7 @@ using Dashboard.App.Web;
 using Microsoft.Extensions.Logging;
 using MinShell.Bar;
 using MinShell.Core;
+using MinShell.Interop;
 
 namespace Dashboard.App.Shell;
 
@@ -55,7 +56,7 @@ internal sealed class BarForm : BarWindow
         switch (message.Type)
         {
             case "menu":
-                _menu().Show(Cursor.Position);
+                ShowMenu(_menu(), Cursor.Position, ToolStripDropDownDirection.Default);
                 break;
             case "tray-click":
                 TrayClick(message);
@@ -74,7 +75,17 @@ internal sealed class BarForm : BarWindow
         var direction = Config.Position.Equals("bottom", StringComparison.OrdinalIgnoreCase)
             ? ToolStripDropDownDirection.AboveRight
             : ToolStripDropDownDirection.BelowRight;
-        _viewsMenu().Show(at, direction);
+        ShowMenu(_viewsMenu(), at, direction);
+    }
+
+    /// <summary>
+    /// The bar never takes activation, so a menu shown from it would get no keyboard input (Escape, arrows) until
+    /// clicked. Making the menu itself foreground gives it the keys; it still closes when focus moves elsewhere.
+    /// </summary>
+    private static void ShowMenu(ContextMenuStrip menu, Point at, ToolStripDropDownDirection direction)
+    {
+        menu.Show(at, direction);
+        Native.ForceForeground(menu.Handle);
     }
 
     /// <summary>The page is laid out in CSS pixels at the monitor's scale; screen coordinates are physical pixels.</summary>
